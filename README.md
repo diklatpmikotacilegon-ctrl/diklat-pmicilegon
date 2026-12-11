@@ -61,6 +61,10 @@ dan laporan pelaksanaan).
 - `supabase/migrations/0003_seed.sql` — data awal: organisasi, unit, 4 jenis
   Diklat, 19 unit kompetensi KSR, 6 pelatih, 24 checklist, 29 pertanyaan
   evaluasi, bank soal benar–salah, 3 kegiatan contoh, 16 peserta, nilai KAP.
+- `supabase/migrations/0004_public_verify_rpc.sql` — fungsi `verify_certificate(pin)`
+  SECURITY DEFINER untuk halaman publik `/cek-sertifikat` (hanya field publik).
+- `supabase/migrations/0005_security_invoker_views.sql` — hardening view:
+  `security_invoker = true` pada `v_final_scores` dan `v_profiles`.
 
 ## Menjalankan secara lokal
 
@@ -87,6 +91,13 @@ SUPABASE_SERVICE_ROLE_KEY=
 | Peserta | `relawan@diklatpmi.test` | `Simdiklat2026!` |
 
 > Ganti kata sandi akun demo sebelum produksi.
+
+## Deploy
+
+- Produksi: https://simdiklat-pmi-cilegon.vercel.app
+- Vercel hanya membutuhkan `NEXT_PUBLIC_SUPABASE_URL` dan
+  `NEXT_PUBLIC_SUPABASE_ANON_KEY`. **Service-role key tidak dipasang di Vercel**;
+  semua akses istimewa dilakukan lewat RPC `SECURITY DEFINER` atau RLS.
 
 ## Verifikasi publik sertifikat
 
