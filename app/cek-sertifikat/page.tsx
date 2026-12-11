@@ -1,21 +1,11 @@
 import Link from "next/link";
 import { Award, CheckCircle2, Search, ShieldCheck, XCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { formatDate, formatNumber } from "@/lib/utils";
+import { fetchCertificate, type PublicCertificate } from "@/lib/certificate";
+import { formatDate } from "@/lib/utils";
 import { Logo } from "@/components/brand/logo";
 
 export const metadata = { title: "Verifikasi Sertifikat" };
-
-type CertRow = {
-  pin_number: string | null;
-  cert_number: string | null;
-  register_number: string | null;
-  status: string;
-  issued_date: string | null;
-  signed_by: string | null;
-  kegiatan: { name: string; batch: string | null } | null;
-  registrations: { full_name: string; origin: string | null; reg_no: string | null } | null;
-};
 
 export default async function CekSertifikatPage({
   searchParams,
@@ -25,17 +15,7 @@ export default async function CekSertifikatPage({
   const { pin } = await searchParams;
   const supabase = await createClient();
 
-  let cert: CertRow | null = null;
-  if (pin) {
-    const { data } = await supabase
-      .from("certificates")
-      .select(
-        "pin_number, cert_number, register_number, status, issued_date, signed_by, kegiatan(name, batch), registrations(full_name, origin, reg_no)"
-      )
-      .eq("pin_number", pin.trim())
-      .maybeSingle();
-    cert = (data as unknown as CertRow) ?? null;
-  }
+  const cert: PublicCertificate | null = pin ? await fetchCertificate(supabase, pin) : null;
 
   return (
     <div className="min-h-screen bg-ink-50">
@@ -105,11 +85,11 @@ export default async function CekSertifikatPage({
 
                 <dl className="divide-y divide-ink-100">
                   {[
-                    ["Nama peserta", cert.registrations?.full_name],
-                    ["Asal / unit", cert.registrations?.origin],
-                    ["No. registrasi", cert.registrations?.reg_no],
-                    ["Kegiatan", cert.kegiatan?.name],
-                    ["Angkatan", cert.kegiatan?.batch],
+                    ["Nama peserta", cert.participant_name],
+                    ["Asal / unit", cert.participant_origin],
+                    ["No. registrasi", cert.reg_no],
+                    ["Kegiatan", cert.kegiatan_name],
+                    ["Angkatan", cert.kegiatan_batch],
                     ["PIN", cert.pin_number],
                     ["Nomor sertifikat", cert.cert_number ?? "belum diterbitkan"],
                     ["Tanggal terbit", formatDate(cert.issued_date)],

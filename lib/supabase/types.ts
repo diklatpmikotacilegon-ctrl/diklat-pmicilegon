@@ -483,6 +483,7 @@ export interface Database {
     Functions: {
       dashboard_stats: { Args: { p_kegiatan_id?: string | null }; Returns: Json };
       compute_final_scores: { Args: { p_kegiatan_id: string }; Returns: number };
+      verify_certificate: { Args: { p_pin: string }; Returns: Json };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
