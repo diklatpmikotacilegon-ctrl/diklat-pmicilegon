@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Loader2 } from "lucide-react";
 import { simpanKap, simpanSikap, simpanSimulasi, simpanTes } from "@/app/actions/penilaian";
-import { KAP_ASPECTS, SIKAP_ITEMS } from "@/lib/penilaian";
+import { KAP_ASPECTS, SIKAP_ITEMS, totalSikap } from "@/lib/penilaian";
 
 /**
  * Form input nilai KAP / tes / simulasi / sikap.
@@ -33,7 +33,20 @@ export function FormNilai({
 }) {
   const [pending, setPending] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [kap, setKap] = useState<Record<string, string>>({});
+  const [sikap, setSikap] = useState<Record<string, string>>({});
   const router = useRouter();
+
+  const angkaKap = (k: string) => Number(kap[k] ?? "") || 0;
+  // Sub Total per aspek di template = rata-rata baris pada aspek tersebut;
+  // di sini setiap hari hanya satu nilai, jadi sub total = nilai hari itu.
+  const totalKap =
+    Math.round(
+      (angkaKap("pengetahuan") * 0.4 + angkaKap("sikap") * 0.2 + angkaKap("keterampilan") * 0.4) * 100
+    ) / 100;
+  const totalSikapKini = totalSikap(
+    Object.fromEntries(SIKAP_ITEMS.map((i) => [i.key, sikap[i.key] ? Number(sikap[i.key]) : null]))
+  );
 
   const hariIni = new Date().toISOString().slice(0, 10);
 
@@ -100,24 +113,37 @@ export function FormNilai({
 
       {/* KAP */}
       {mode === "kap" && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          {KAP_ASPECTS.map((a) => (
-            <label key={a.key} className="block">
-              <span className="label">
-                {a.label} <span className="text-ink-400">({Math.round(a.bobot * 100)}%)</span>
-              </span>
-              <input
-                className="input"
-                name={a.key}
-                type="number"
-                min={0}
-                max={100}
-                step="0.01"
-                placeholder="0–100"
-              />
-            </label>
-          ))}
-        </div>
+        <>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {KAP_ASPECTS.map((a) => (
+              <label key={a.key} className="block">
+                <span className="label">
+                  {a.label} <span className="text-ink-400">({Math.round(a.bobot * 100)}%)</span>
+                </span>
+                <input
+                  className="input"
+                  name={a.key}
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.01"
+                  placeholder="0–100"
+                  value={kap[a.key] ?? ""}
+                  onChange={(e) => setKap((v) => ({ ...v, [a.key]: e.target.value }))}
+                />
+              </label>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-lg bg-ink-50 px-3 py-2 text-xs text-ink-600">
+            <span>
+              Nilai KAP hari ini (0,4 P + 0,2 S + 0,4 K):{" "}
+              <strong className="tabular-nums text-ink-900">{totalKap.toFixed(2)}</strong>
+            </span>
+            <span className="text-ink-400">
+              Seperti template, Sub Total tiap aspek = rata-rata nilai aspek pada hari tersebut.
+            </span>
+          </div>
+        </>
       )}
 
       {/* Tes: pre/post/harian */}
@@ -149,17 +175,44 @@ export function FormNilai({
           {SIKAP_ITEMS.map((it) => (
             <label key={it.key} className="block">
               <span className="label">{it.label}</span>
-              <input className="input" name={it.key} type="number" min={0} max={100} step="0.01" placeholder="0–100" />
+              <input
+                className="input"
+                name={it.key}
+                type="number"
+                min={0}
+                max={100}
+                step="0.01"
+                placeholder="0–100"
+                value={sikap[it.key] ?? ""}
+                onChange={(e) => setSikap((v) => ({ ...v, [it.key]: e.target.value }))}
+              />
             </label>
           ))}
         </div>
       )}
 
+      {mode === "sikap" && (
+        <div className="rounded-lg bg-ink-50 px-3 py-2 text-xs text-ink-600">
+          Total (rata-rata 5 indikator):{" "}
+          <strong className="tabular-nums text-ink-900">{totalSikapKini.toFixed(2)}</strong>
+          <span className="ml-2 text-ink-400">Sesuai kolom “Total” pada template Nilai Sikap.</span>
+        </div>
+      )}
+
       {(mode === "kap" || mode === "simulasi") && (
-        <label className="block">
-          <span className="label">Catatan (opsional)</span>
-          <textarea className="input min-h-20" name="notes" rows={2} />
-        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className="label">Level pertemuan</span>
+            <input className="input" name="level" placeholder="mis. Hari-1 / Kelas Dasar" />
+            <span className="mt-1 block text-[10px] text-ink-400">
+              Template KAP mencatat KAP per hari; isi agar tabulasi tidak tertukar antar hari.
+            </span>
+          </label>
+          <label className="block">
+            <span className="label">Catatan (opsional)</span>
+            <textarea className="input min-h-20" name="notes" rows={2} />
+          </label>
+        </div>
       )}
 
       <div className="flex items-center justify-between gap-3">

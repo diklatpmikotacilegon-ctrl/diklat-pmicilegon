@@ -122,3 +122,96 @@ export const INDIKATOR_PELATIH = EVALUASI_HARIAN_PELATIH;
 export function labelJenis(j: string) {
   return JENIS_LABEL[j as JenisPenilaian] ?? j;
 }
+
+// ============================================================
+// Kode form baku (mengikuti template di Drive)
+// ============================================================
+/**
+ * Setiap template di Drive punya kode butir sendiri. Kalau semua form memakai
+ * `q1..qN`, jawaban evaluasi akhir (q1–q10) dan fasilitator (q1–q13) akan
+ * tertukar saat ditabulasi. Prefix di bawah menjaga keduanya terpisah —
+ * inilah format baku yang dipakai untuk tabulasi.
+ *
+ *   u1..u5    Evaluasi Harian — Umum       (5 butir)
+ *   p1..p13   Evaluasi Harian — Fasilitator (13 indikator)
+ *   a1..a10   Evaluasi Akhir               (10 pertanyaan)
+ *   b1..b6    Evaluasi Perilaku            (6 butir)
+ */
+export type FormEvaluasiBaku = "harian_umum" | "harian_pelatih" | "akhir" | "perilaku";
+
+export const PREFIX_FORM: Record<FormEvaluasiBaku, string> = {
+  harian_umum: "u",
+  harian_pelatih: "p",
+  akhir: "a",
+  perilaku: "b",
+};
+
+export const LABEL_FORM: Record<FormEvaluasiBaku, string> = {
+  harian_umum: "Evaluasi Harian — Umum",
+  harian_pelatih: "Evaluasi Harian — Fasilitator",
+  akhir: "Evaluasi Akhir",
+  perilaku: "Evaluasi Perilaku",
+};
+
+/** Judul kolom hasil tabulasi (mengikuti sheet \"Tabulasi Perhitungan …\"). */
+export const RINGKASAN_FORM: Record<FormEvaluasiBaku, string> = {
+  harian_umum: "Sangat Baik / Baik / Cukup / Buruk",
+  harian_pelatih: "Sangat Baik / Baik / Cukup / Buruk",
+  akhir: "Sangat Baik / Baik / Cukup / Buruk",
+  perilaku: "Semua / Lebih dari cukup / Cukup / Sedikit / Tidak berubah",
+};
+
+/** Butir baku untuk setiap form, sudah berurutan sesuai template. */
+export const ITEM_FORM: Record<FormEvaluasiBaku, string[]> = {
+  harian_umum: EVALUASI_HARIAN_UMUM,
+  harian_pelatih: EVALUASI_HARIAN_PELATIH,
+  akhir: EVALUASI_AKHIR,
+  perilaku: EVALUASI_PERILAKU,
+};
+
+export function kodeButir(form: FormEvaluasiBaku, index: number) {
+  return `${PREFIX_FORM[form]}${index + 1}`;
+}
+
+/** Kembalikan kode butir + teksnya berdasarkan kode jawaban tersimpan. */
+export function bacaKodeButir(code: string): { form: FormEvaluasiBaku; index: number } | null {
+  const cocok = (Object.keys(PREFIX_FORM) as FormEvaluasiBaku[]).find((f) => code.startsWith(PREFIX_FORM[f]));
+  if (!cocok) return null;
+  const nomor = Number(code.slice(PREFIX_FORM[cocok].length));
+  if (!Number.isInteger(nomor) || nomor < 1) return null;
+  return { form: cocok, index: nomor - 1 };
+}
+
+/**
+ * Skala baku evaluasi harian/akhir: 4 = Sangat Baik … 1 = Buruk.
+ * `null` berarti kolom kosong di template (jawaban tidak dipaksa lengkap),
+ * sedangkan `0` hanya dipakai pada evaluasi perilaku (\"Tidak berubah\").
+ */
+export const SKALA_BAKU = [
+  { value: 4, label: "Sangat Baik" },
+  { value: 3, label: "Baik" },
+  { value: 2, label: "Cukup" },
+  { value: 1, label: "Buruk" },
+] as const;
+
+export function skalaUntuk(form: FormEvaluasiBaku) {
+  return form === "perilaku" ? PERILAKU_OPTIONS : SKALA_BAKU;
+}
+
+/** Jumlah butir baku per form — dipakai validasi server. */
+export const JUMLAH_BUTIR: Record<FormEvaluasiBaku, number> = {
+  harian_umum: EVALUASI_HARIAN_UMUM.length,
+  harian_pelatih: EVALUASI_HARIAN_PELATIH.length,
+  akhir: EVALUASI_AKHIR.length,
+  perilaku: EVALUASI_PERILAKU.length,
+};
+
+/**
+ * Nilai sikap baku: rata-rata lima item, dibulatkan seperti template
+ * (contoh di sheet \"Nilai Sikap-rekap\": 230/7 = 32,857…).
+ */
+export function totalSikap(item: Record<string, number | null | undefined>) {
+  const isi = Object.values(item).filter((v): v is number => v !== null && v !== undefined);
+  if (!isi.length) return 0;
+  return Math.round((isi.reduce((a, b) => a + b, 0) / isi.length) * 100) / 100;
+}

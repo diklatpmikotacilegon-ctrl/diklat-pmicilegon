@@ -4,7 +4,7 @@ import { Logo } from "@/components/brand/logo";
 import { createClient } from "@/lib/supabase/server";
 import { FormNilai, type ModeNilai } from "@/components/penilaian/form-nilai";
 import { FormEvaluasi } from "@/components/penilaian/form-evaluasi";
-import { EVALUASI_AKHIR } from "@/lib/penilaian";
+
 import { InputToken } from "./input-token";
 
 export const dynamic = "force-dynamic";
@@ -18,9 +18,24 @@ type Konteks = {
   registration_id: string | null;
   assignee_name: string;
   scope: string;
-  kegiatan: { id: string; name: string; batch: string | null } | null;
+  starts_at: string | null;
+  expires_at: string | null;
+  kegiatan: { id: string; name: string; batch: string | null; start_date: string | null } | null;
   peserta: Peserta[];
 };
+
+/** Jam berlaku dihitung dalam WIB walau server berjalan di UTC. */
+function waktuLengkap(iso: string) {
+  return new Date(iso).toLocaleString("id-ID", {
+    timeZone: "Asia/Jakarta",
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 const JUDUL_MODE: Record<string, string> = {
   kap: "Nilai KAP harian (pengetahuan, sikap, keterampilan)",
@@ -74,6 +89,7 @@ export default async function InputNilaiPage({ params }: { params: Promise<{ tok
   }
 
   const peserta = k.peserta ?? [];
+  const hariIni = new Date().toISOString().slice(0, 10);
   const modes = SCOPE_KE_MODE[k.scope] ?? ["kap"];
 
   return (
@@ -99,6 +115,18 @@ export default async function InputNilaiPage({ params }: { params: Promise<{ tok
         bagikan tautan ini kepada orang lain.
       </div>
 
+      <div className="flex flex-wrap gap-x-6 gap-y-1 rounded-lg border border-ink-150 bg-white px-4 py-3 text-xs text-ink-600">
+        <span>
+          <span className="font-semibold text-ink-800">Berlaku mulai:</span>{" "}
+          {k.starts_at ? waktuLengkap(k.starts_at) : "sekarang"}
+        </span>
+        <span>
+          <span className="font-semibold text-ink-800">Berakhir:</span>{" "}
+          {k.expires_at ? waktuLengkap(k.expires_at) : "tanpa batas waktu"}
+        </span>
+        <span className="text-ink-400">Semua waktu WIB (Asia/Jakarta)</span>
+      </div>
+
       {peserta.length === 0 ? (
         <p className="card card-pad text-sm text-ink-600">Belum ada peserta pada kegiatan ini.</p>
       ) : (
@@ -106,15 +134,29 @@ export default async function InputNilaiPage({ params }: { params: Promise<{ tok
           <section key={mode} className="card card-pad">
             <h2 className="mb-3 text-sm font-semibold text-ink-950">{JUDUL_MODE[mode] ?? mode}</h2>
             {mode === "akhir" ? (
-              <FormEvaluasi
-                kegiatanId={k.kegiatan_id}
-                formType="akhir"
-                items={EVALUASI_AKHIR}
-                simpan={async (payload) => {
-                  "use server";
-                  return simpanLewatToken(token, peserta[0].id, "akhir", payload);
-                }}
-              />
+              <div className="space-y-6">
+                <FormEvaluasi
+                  kegiatanId={k.kegiatan_id}
+                  formType="harian_umum"
+                  hariKe={1}
+                  tanggal={hariIni}
+                  simpan={async (payload) => {
+                    "use server";
+                    return simpanLewatToken(token, peserta[0].id, "akhir", payload);
+                  }}
+                />
+                <div className="border-t border-ink-100 pt-6">
+                  <FormEvaluasi
+                    kegiatanId={k.kegiatan_id}
+                    formType="akhir"
+                    tanggal={hariIni}
+                    simpan={async (payload) => {
+                      "use server";
+                      return simpanLewatToken(token, peserta[0].id, "akhir", payload);
+                    }}
+                  />
+                </div>
+              </div>
             ) : (
               peserta.map((p) => (
                 <div key={p.id} className="mb-6 border-b border-ink-100 pb-6 last:mb-0 last:border-0 last:pb-0">
@@ -154,14 +196,18 @@ async function simpanLewatToken(
   if (mode === "akhir") {
     body = {
       date: payload.date,
+      // Form baku harian mengirim day_no; evaluasi akhir tidak.
       form_type: payload.form_type ?? "akhir",
+      day_no: payload.day_no ?? null,
       comment: payload.comment ?? null,
       answers: payload.answers,
     };
   } else if (mode === "kap") {
     body = {
       date: payload.date,
-      notes: payload.notes ?? null,
+      // Level + catatan digabung seperti pada aksi staf agar template KAP
+      // tetap bisa dipisah per hari.
+      notes: [payload.level, payload.notes].filter(Boolean).join(" — ") || null,
       items: [
         { aspect: "pengetahuan", score: Number(payload.pengetahuan) || null },
         { aspect: "sikap", score: Number(payload.sikap) || null },

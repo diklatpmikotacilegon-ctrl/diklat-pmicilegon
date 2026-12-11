@@ -6,7 +6,18 @@ import { Ban, Copy, Link2, Plus, Trash2 } from "lucide-react";
 import { buatTugasNilai, cabutTugas, hapusTugas, type TugasRingkas } from "@/app/actions/penilaian";
 import { JENIS_LABEL, type JenisPenilaian } from "@/lib/penilaian";
 
-const SCOPE = ["kap", "pretest", "posttest", "harian", "simulasi", "sikap", "semua"] as const;
+/** Format ringkas jam WIB, mis. "12 Des, 08.00". */
+function waktuPendek(iso: string) {
+  return new Date(iso).toLocaleString("id-ID", {
+    timeZone: "Asia/Jakarta",
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+const SCOPE = ["kap", "pretest", "posttest", "harian", "simulasi", "sikap", "akhir", "semua"] as const;
 
 export function PanelTugas({
   kegiatanId,
@@ -125,8 +136,14 @@ export function PanelTugas({
             </select>
           </label>
           <label className="block">
+            <span className="label">Mulai berlaku</span>
+            <input className="input" name="starts_at" type="datetime-local" />
+            <span className="mt-1 block text-[10px] text-ink-400">Kosongkan = langsung bisa dipakai.</span>
+          </label>
+          <label className="block">
             <span className="label">Berlaku sampai</span>
-            <input className="input" name="expires_at" type="date" />
+            <input className="input" name="expires_at" type="datetime-local" />
+            <span className="mt-1 block text-[10px] text-ink-400">Kosongkan = tanpa batas waktu.</span>
           </label>
           <label className="block">
             <span className="label">Catatan</span>
@@ -162,7 +179,9 @@ export function PanelTugas({
             <tbody className="divide-y divide-ink-100">
               {tugas.map((t) => {
                 const mati = Boolean(t.revoked_at);
-                const lewat = t.expires_at ? new Date(t.expires_at).getTime() < Date.now() : false;
+                const sekarang = Date.now();
+                const lewat = t.expires_at ? new Date(t.expires_at).getTime() < sekarang : false;
+                const belum = t.starts_at ? new Date(t.starts_at).getTime() > sekarang : false;
                 return (
                   <tr key={t.id} className="hover:bg-ink-50/60">
                     <td className="td">
@@ -181,16 +200,18 @@ export function PanelTugas({
                             ? "bg-ink-100 text-ink-500"
                             : lewat
                               ? "bg-amber-100 text-amber-800"
-                              : "bg-emerald-100 text-emerald-700"
+                              : belum
+                                ? "bg-sky-100 text-sky-800"
+                                : "bg-emerald-100 text-emerald-700"
                         }`}
                       >
-                        {mati ? "Dicabut" : lewat ? "Kedaluwarsa" : "Aktif"}
+                        {mati ? "Dicabut" : lewat ? "Kedaluwarsa" : belum ? "Terjadwal" : "Aktif"}
                       </span>
-                      {t.expires_at && (
-                        <span className="mt-1 block text-[10px] text-ink-400">
-                          s/d {new Date(t.expires_at).toLocaleDateString("id-ID")}
-                        </span>
-                      )}
+                      <span className="mt-1 block text-[10px] leading-tight text-ink-400">
+                        {t.starts_at ? `mulai ${waktuPendek(t.starts_at)}` : "langsung aktif"}
+                        <br />
+                        {t.expires_at ? `s/d ${waktuPendek(t.expires_at)}` : "tanpa batas"}
+                      </span>
                     </td>
                     <td className="td text-xs text-ink-500">
                       {t.last_used_at ? new Date(t.last_used_at).toLocaleString("id-ID") : "Belum"}

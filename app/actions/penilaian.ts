@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAdmin, requireStaff } from "@/lib/auth";
+import { dariDatetimeLokalWib, formatDateTimeWib } from "@/lib/utils";
 import type { ActionState } from "@/app/actions/diklat";
-import type { JenisPenilaian } from "@/lib/penilaian";
+import { JUMLAH_BUTIR, PREFIX_FORM, bacaKodeButir, type FormEvaluasiBaku, type JenisPenilaian } from "@/lib/penilaian";
 
 const ANGKA = (v: unknown) => {
   const n = Number(v);
@@ -55,6 +56,10 @@ export async function simpanKap(_prev: ActionState, fd: FormData): Promise<Actio
   if (!ids) return { ok: false, message: "Pilih peserta terlebih dahulu." };
 
   const date = String(fd.get("date") ?? "").trim() || new Date().toISOString().slice(0, 10);
+  // Level mengikuti "LIST PERKEMBANGAN KAP" di template (per hari, bukan
+  // per pelatih). Disimpan di notes agar tetap terbaca saat tabulasi.
+  const level = String(fd.get("level") ?? "").trim();
+  const catatan = [level, String(fd.get("notes") ?? "").trim()].filter(Boolean).join(" — ") || null;
   const rows = (
     [
       ["pengetahuan", skor(fd, "pengetahuan")],
@@ -70,7 +75,7 @@ export async function simpanKap(_prev: ActionState, fd: FormData): Promise<Actio
       aspect,
       score: v as number,
       assessor_id: profile.id,
-      notes: String(fd.get("notes") ?? "").trim() || null,
+      notes: catatan,
     }));
 
   if (!rows.length) return { ok: false, message: "Isi minimal satu aspek nilai." };
@@ -271,11 +276,27 @@ export async function buatTugasNilai(
   const kegiatan = String(fd.get("kegiatan_id") ?? "").trim();
   const nama = String(fd.get("assignee_name") ?? "").trim();
   const scope = String(fd.get("scope") ?? "kap");
-  const expiry = String(fd.get("expires_at") ?? "").trim();
+  const mulai = String(fd.get("starts_at") ?? "").trim();
+  const selesai = String(fd.get("expires_at") ?? "").trim();
   const satuPeserta = String(fd.get("registration_id") ?? "").trim();
 
   if (!kegiatan) return { ok: false, message: "Kegiatan tidak dikenal." };
   if (!nama) return { ok: false, message: "Nama penginput wajib diisi." };
+  if (!(scope in PREFIX_FORM) && scope !== "semua" && scope !== "pretest" && scope !== "posttest" && scope !== "harian" && scope !== "simulasi") {
+    return { ok: false, message: "Jenis penilaian tidak dikenal." };
+  }
+
+  // Jam berlaku adalah jam dinding WIB (input datetime-local), bukan UTC.
+  const dari = mulai ? dariDatetimeLokalWib(mulai) : null;
+  const sampai = selesai ? dariDatetimeLokalWib(selesai) : null;
+  if (mulai && !dari) return { ok: false, message: "Jam mulai tidak valid." };
+  if (selesai && !sampai) return { ok: false, message: "Jam berakhir tidak valid." };
+  if (dari && sampai && sampai <= dari) {
+    return { ok: false, message: "Jam berakhir harus setelah jam mulai." };
+  }
+  if (sampai && sampai.getTime() < Date.now()) {
+    return { ok: false, message: "Jam berakhir sudah lewat — penginput tidak akan bisa menyimpan." };
+  }
 
   const token = buatToken();
   // Token mentah hanya dikembalikan sekali ke pemanggil; database hanya
@@ -290,7 +311,8 @@ export async function buatTugasNilai(
     assignee_phone: String(fd.get("assignee_phone") ?? "").trim() || null,
     scope,
     token_hash: tokenHash,
-    expires_at: expiry ? new Date(expiry).toISOString() : null,
+    starts_at: dari ? dari.toISOString() : null,
+    expires_at: sampai ? sampai.toISOString() : null,
     created_by: profile.id,
     notes: String(fd.get("notes") ?? "").trim() || null,
   } as never);
@@ -298,7 +320,15 @@ export async function buatTugasNilai(
   if (error) return { ok: false, message: `Gagal membuat tugas: ${error.message}` };
 
   revalidatePath("/penilaian");
-  return { ok: true, message: "Tugas dibuat. Salin tautan di bawah dan kirimkan ke penginput.", token };
+  const jendela = [
+    dari ? `mulai ${formatDateTimeWib(dari)}` : "langsung aktif",
+    sampai ? `berakhir ${formatDateTimeWib(sampai)}` : "tanpa batas waktu",
+  ].join(", ");
+  return {
+    ok: true,
+    message: `Tugas dibuat (${jendela}). Salin tautan di bawah dan kirimkan ke penginput.`,
+    token,
+  };
 }
 
 export async function cabutTugas(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -333,39 +363,75 @@ export async function hapusTugas(_prev: ActionState, fd: FormData): Promise<Acti
 export async function simpanEvaluasi(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase } = await requireStaff();
   const kegiatan = String(fd.get("kegiatan_id") ?? "").trim();
-  const form_type = String(fd.get("form_type") ?? "") as "harian_umum" | "harian_pelatih" | "akhir" | "perilaku";
+  const form_type = String(fd.get("form_type") ?? "") as FormEvaluasiBaku;
 
   if (!kegiatan) return { ok: false, message: "Kegiatan tidak dikenal." };
-  if (!["harian_umum", "harian_pelatih", "akhir", "perilaku"].includes(form_type)) {
+  if (!(form_type in PREFIX_FORM)) {
     return { ok: false, message: "Jenis evaluasi tidak dikenal." };
   }
 
+  // Form baku mengirim nama field `q_u1`, `q_p3`, `q_a10`, … Kode disimpan
+  // tanpa prefix `q_` supaya sama dengan kode butir template di Drive.
   const answers: { code: string; score: number }[] = [];
   fd.forEach((v, k) => {
-    if (k.startsWith("q_")) answers.push({ code: k.slice(2), score: Number(v) });
+    if (!k.startsWith("q_")) return;
+    const code = k.slice(2);
+    const angka = Number(v);
+    if (!bacaKodeButir(code)) return;
+    if (Number.isNaN(angka)) return;
+    answers.push({ code, score: angka });
   });
 
   if (!answers.length) return { ok: false, message: "Belum ada jawaban yang diisi." };
+
+  const butirBaku = JUMLAH_BUTIR[form_type];
+  const asing = answers.filter((a) => bacaKodeButir(a.code)?.form !== form_type);
+  if (asing.length) {
+    return { ok: false, message: "Kode butir tidak sesuai jenis form yang dipilih." };
+  }
+  if (answers.length > butirBaku) {
+    return { ok: false, message: `Form ini hanya memiliki ${butirBaku} butir.` };
+  }
 
   const avg = answers.reduce((a, b) => a + b.score, 0) / answers.length;
   const baik = answers.filter((a) => a.score >= 3).length;
   const kurang = answers.filter((a) => a.score <= 1).length;
 
+  // Nama pelatih bebas tulis (bila tidak dipilih dari daftar) disimpan pada
+  // komentar agar tidak hilang dari tabulasi.
+  const namaPelatih = String(fd.get("pelatih") ?? "").trim();
+  const materi = String(fd.get("materi") ?? "").trim();
+  const komentar = String(fd.get("comment") ?? "").trim();
+  const catatan = [
+    namaPelatih ? `Pelatih: ${namaPelatih}` : "",
+    materi ? `Materi: ${materi}` : "",
+    komentar,
+  ]
+    .filter(Boolean)
+    .join(" — ");
+
+  const dayNoRaw = String(fd.get("day_no") ?? "").trim();
+  const harian = form_type === "harian_umum" || form_type === "harian_pelatih";
+  if (harian && !dayNoRaw) {
+    return { ok: false, message: "Isi hari pelatihan keberapa." };
+  }
+
   const { error } = await supabase.from("evaluations").insert({
     kegiatan_id: kegiatan,
     form_type,
     date: String(fd.get("date") ?? "").trim() || new Date().toISOString().slice(0, 10),
+    day_no: harian ? Number(dayNoRaw) : null,
     subject_trainer_id: (String(fd.get("subject_trainer_id") ?? "").trim() || null) as never,
     answers: answers as never,
     avg_score: Number(avg.toFixed(2)),
     baik_pct: Number(((baik / answers.length) * 100).toFixed(2)),
     kurang_pct: Number(((kurang / answers.length) * 100).toFixed(2)),
-    comment: String(fd.get("comment") ?? "").trim() || null,
+    comment: catatan || null,
   } as never);
 
   if (error) return { ok: false, message: error.message };
   revalidateNilai(kegiatan);
-  return { ok: true, message: `Evaluasi tersimpan (rata-rata ${avg.toFixed(2)} / 4).` };
+  return { ok: true, message: `Evaluasi tersimpan (${answers.length}/${butirBaku} butir, rata-rata ${avg.toFixed(2)} / 4).` };
 }
 
 export async function hapusEvaluasi(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -387,6 +453,7 @@ export type TugasRingkas = {
   scope: string;
   registration_id: string | null;
   nama_peserta: string | null;
+  starts_at: string | null;
   expires_at: string | null;
   revoked_at: string | null;
   created_at: string;
@@ -401,7 +468,7 @@ export async function daftarTugas(kegiatanId: string): Promise<TugasRingkas[]> {
 
   const { data } = await supabase
     .from("assessment_tasks")
-    .select("id, assignee_name, assignee_phone, scope, registration_id, expires_at, revoked_at, created_at, last_used_at, notes")
+    .select("id, assignee_name, assignee_phone, scope, registration_id, starts_at, expires_at, revoked_at, created_at, last_used_at, notes")
     .eq("kegiatan_id", kegiatanId)
     .order("created_at", { ascending: false });
 
@@ -421,6 +488,7 @@ export async function daftarTugas(kegiatanId: string): Promise<TugasRingkas[]> {
     scope: r.scope,
     registration_id: r.registration_id,
     nama_peserta: r.registration_id ? (nama.get(r.registration_id) ?? null) : null,
+    starts_at: r.starts_at,
     expires_at: r.expires_at,
     revoked_at: r.revoked_at,
     created_at: r.created_at,

@@ -97,6 +97,12 @@ export default async function NilaiPage({
         <Link href={aktif ? `/nilai/unduh?kegiatan=${aktif}` : "/nilai"} className="btn-ghost text-xs">
           <Download className="h-4 w-4" /> Tabulasi (CSV)
         </Link>
+        <Link
+          href={aktif ? `/nilai/unduh-evaluasi?kegiatan=${aktif}&form=harian_umum` : "/nilai"}
+          className="btn-ghost text-xs"
+        >
+          <Download className="h-4 w-4" /> Tabulasi evaluasi
+        </Link>
       </form>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

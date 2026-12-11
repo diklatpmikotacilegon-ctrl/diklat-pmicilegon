@@ -256,6 +256,7 @@ export interface Evaluation {
   kegiatan_id: string;
   form_type: "harian_umum" | "harian_pelatih" | "akhir" | "perilaku";
   date: string | null;
+  day_no: number | null;
   subject_trainer_id: string | null;
   evaluator_registration_id: string | null;
   answers: Json;
@@ -451,6 +452,7 @@ export interface AssessmentTask {
   assignee_phone: string | null;
   scope: string;
   token_hash: string;
+  starts_at: string | null;
   expires_at: string | null;
   revoked_at: string | null;
   created_by: string | null;
