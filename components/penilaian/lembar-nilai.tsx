@@ -15,9 +15,11 @@ import {
   ITEM_FORM,
   kodeButir,
   totalSikap,
+  type FormEvaluasiBaku,
 } from "@/lib/penilaian";
 import {
   hariIniWib,
+  jenisEvaluasi,
   JUDUL_WORKSHEET,
   KETERANGAN_WORKSHEET,
   skorSel,
@@ -98,6 +100,10 @@ export function LembarNilai({
     if (onBaris) onBaris(berikut);
     else setBaris(berikut);
   }
+
+  // Form evaluasi baku yang setara (kode butir u/p/a dipakai bersama).
+  const formBaku: FormEvaluasiBaku =
+    jenis === "harian_pelatih" ? "harian_pelatih" : jenis === "harian_umum" ? "harian_umum" : "akhir";
 
   // ---- Susunan kolom per jenis (mengikuti template) ----
   const kolom = useMemo<KolomWorksheet[]>(() => {
@@ -222,30 +228,34 @@ export function LembarNilai({
 
     // Evaluasi (harian umum 5, fasilitator 13, akhir 10) — skor 1–4 per butir.
     const daftar =
-      jenis === "akhir" ? ITEM_FORM.akhir : EVALUASI_HARIAN_UMUM;
+      jenis === "akhir" ? ITEM_FORM.akhir : jenis === "harian_pelatih" ? EVALUASI_HARIAN_PELATIH : EVALUASI_HARIAN_UMUM;
     const hasil: KolomWorksheet[] = daftar.map((butir, i) => ({
-      key: kodeButir("akhir", i),
+      // Kode butir baku (u1..u5 / p1..p13 / a1..a10) supaya tabulasi CSV dan
+      // rekap mengenali butir yang sama.
+      key: kodeButir(formBaku, i),
       label: `Butir ${i + 1}`,
       sublabel: butir.split(" ").slice(0, 3).join(" ").slice(0, 18),
       lebar: 88,
-      jenis: "angka",
+      jenis: "skala",
     }));
     hasil.push({
       key: "rata",
       label: "Rata-rata",
       sublabel: "/4",
       hitung: (b) => {
-        const v = daftar.map((_, i) => skorSel(b.nilai[kodeButir("akhir", i)])).filter((x): x is number => x !== null);
+        const v = daftar
+          .map((_, i) => skorSel(b.nilai[kodeButir(formBaku, i)]))
+          .filter((x): x is number => x !== null);
         if (!v.length) return "";
         return (v.reduce((a, x) => a + x, 0) / v.length).toFixed(2);
       },
     });
     return hasil;
-  }, [jenis, kolomTanggal, smk]);
+  }, [jenis, kolomTanggal, smk, formBaku]);
 
   // ---- Ringkasan kesimpulan, meniru kolom "Kesimpulan" template ----
   const ringkasan = useMemo(() => {
-    if (jenis !== "harian" && jenis !== "akhir") return null;
+    if (jenis !== "harian" && jenis !== "akhir" && jenis !== "harian_umum" && jenis !== "harian_pelatih") return null;
     const kunci = kolom.filter((k) => !k.hitung).map((k) => k.key);
     const semua = baris
       .flatMap((b) => kunci.map((k) => skorSel(b.nilai[k])))
@@ -288,7 +298,7 @@ export function LembarNilai({
       } else {
         // Jalur staf: kirim ke Server Action yang sama dengan form lama.
         const fd = new FormData();
-        fd.set("mode", jenis === "akhir" ? "akhir" : jenis);
+        fd.set("mode", jenis);
         fd.set("kegiatan_id", kegiatanId);
         fd.set("materi", meta.materi);
         fd.set("date", meta.tanggal);
@@ -308,7 +318,7 @@ export function LembarNilai({
     }
   }
 
-  const perluMeta = jenis === "harian" || (jenis === "akhir" && true);
+  const perluMeta = jenis === "harian" || jenis === "akhir" || jenis === "harian_umum" || jenis === "harian_pelatih";
 
   return (
     <form
@@ -490,6 +500,12 @@ export function susunNilaiAwal(
     } else if (mode === "simulasi") {
       const n = Number(r.sim_no ?? 0);
       if (n >= 1 && n <= 2) peta[reg][`sim_${n}`] = String(r.score ?? "");
+    } else if (jenisEvaluasi(mode)) {
+      // Baris `evaluations` menyimpan jawaban sebagai [{code, score}].
+      const answers = (r.answers ?? []) as { code?: string; score?: number }[];
+      for (const a of answers) {
+        if (a?.code && a.score !== null && a.score !== undefined) peta[reg][a.code] = String(a.score);
+      }
     }
   }
 

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { LembarNilai, susunNilaiAwal, type HasilSimpan } from "./lembar-nilai";
 import type { ModeNilai } from "./form-nilai";
+import { ITEM_FORM, kodeButir, type FormEvaluasiBaku } from "@/lib/penilaian";
 import { JUDUL_WORKSHEET, skorSel, type JenisWorksheet } from "@/lib/worksheet";
 import type { BarisWorksheet } from "./worksheet-grid";
 import { cn } from "@/lib/utils";
@@ -186,6 +187,25 @@ export function barisKePayload(
         correct: ada.length,
         total_questions: 4,
         score: Number(((ada.reduce((a, v) => a + v, 0) / ada.length) * 25).toFixed(2)),
+      },
+    };
+  }
+
+  if (jenis === "harian_umum" || jenis === "harian_pelatih" || jenis === "akhir") {
+    // Jawaban evaluasi dikirim per baris peserta (satu baris = satu peserta).
+    const form: FormEvaluasiBaku = jenis;
+    const answers = ITEM_FORM[form]
+      .map((_, i) => ({ code: kodeButir(form, i), score: skorSel(entri[kodeButir(form, i)] as string) }))
+      .filter((a): a is { code: string; score: number } => a.score !== null);
+    if (!answers.length) return null;
+    return {
+      kind: form,
+      payload: {
+        date: meta.tanggal,
+        form_type: form,
+        day_no: meta.hari,
+        comment: meta.materi || null,
+        answers,
       },
     };
   }

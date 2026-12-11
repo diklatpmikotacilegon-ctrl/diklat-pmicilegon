@@ -14,7 +14,16 @@ import { KAP_ASPECTS, SIKAP_ITEMS, totalSikap } from "@/lib/penilaian";
  * Server Action staf (yang menuntut sesi), melainkan RPC `task_write_scores`
  * dengan token — sehingga penginput tidak perlu punya akun.
  */
-export type ModeNilai = "kap" | "pretest" | "posttest" | "harian" | "simulasi" | "sikap" | "akhir";
+export type ModeNilai =
+  | "kap"
+  | "pretest"
+  | "posttest"
+  | "harian"
+  | "simulasi"
+  | "sikap"
+  | "harian_umum"
+  | "harian_pelatih"
+  | "akhir";
 
 type SimpanFn = (payload: Record<string, unknown>) => Promise<{ ok: boolean; message: string }>;
 

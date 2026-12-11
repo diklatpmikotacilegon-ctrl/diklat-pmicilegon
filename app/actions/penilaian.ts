@@ -693,10 +693,13 @@ export async function simpanWorksheetStaff(fd: FormData): Promise<ActionState & 
       continue;
     }
 
-    if (mode === "akhir") {
-      // Butir a1..aN → satu baris evaluations (sama seperti form sebelumnya).
-      const answers = ITEM_FORM.akhir
-        .map((_, i) => ({ code: kodeButir("akhir", i), score: skorSelWorksheet(baris[kodeButir("akhir", i)]) }))
+    if (mode === "akhir" || mode === "harian_umum" || mode === "harian_pelatih") {
+      // Butir baku (a1..a10 / u1..u5 / p1..p13) → satu baris `evaluations`,
+      // sama seperti form sebelumnya sehingga tabulasi tetap membacanya.
+      const form: FormEvaluasiBaku = mode;
+      const daftarButir = ITEM_FORM[form];
+      const answers = daftarButir
+        .map((_, i) => ({ code: kodeButir(form, i), score: skorSelWorksheet(baris[kodeButir(form, i)]) }))
         .filter((a): a is { code: string; score: number } => a.score !== null);
       if (!answers.length) continue;
 
@@ -707,7 +710,7 @@ export async function simpanWorksheetStaff(fd: FormData): Promise<ActionState & 
 
       const { error } = await supabase.from("evaluations").insert({
         kegiatan_id: kegiatan,
-        form_type: "akhir",
+        form_type: form,
         date: tanggal,
         day_no: hari,
         answers: answers as never,

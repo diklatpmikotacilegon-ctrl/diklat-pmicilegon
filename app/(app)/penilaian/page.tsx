@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ClipboardList, KeyRound, LineChart, Sparkles } from "lucide-react";
 import { requireStaff } from "@/lib/auth";
-import { JENIS_DESKRIPSI, JENIS_LABEL } from "@/lib/penilaian";
+import { JUDUL_WORKSHEET, KETERANGAN_WORKSHEET } from "@/lib/worksheet";
 import { isAdminRole } from "@/lib/auth";
 import { EmptyState, PageHeader, SectionCard } from "@/components/ui/page";
 import { LembarNilai, susunNilaiAwal } from "@/components/penilaian/lembar-nilai";
@@ -12,7 +12,7 @@ import { daftarTugas } from "@/app/actions/penilaian";
 
 export const metadata = { title: "Input Penilaian" };
 
-const MODES = ["kap", "pretest", "posttest", "harian", "simulasi", "sikap", "akhir"] as const;
+const MODES = ["kap", "pretest", "posttest", "harian", "simulasi", "sikap", "harian_umum", "harian_pelatih", "akhir"] as const;
 
 /** Susun riwayat nilai terbaru dari lima tabel penilaian. */
 async function muatRiwayat(kegiatanId: string): Promise<BarisRiwayat[]> {
@@ -191,7 +191,7 @@ export default async function PenilaianPage({
           <select name="mode" defaultValue={mode} className="input">
             {MODES.map((m) => (
               <option key={m} value={m}>
-                {JENIS_LABEL[m]}
+                {JUDUL_WORKSHEET[m].replace(/^(DAFTAR|NILAI|PRE|POST|ANALISIS|TABULASI)/, (k) => k[0] + k.slice(1).toLowerCase())}
               </option>
             ))}
           </select>
@@ -210,7 +210,7 @@ export default async function PenilaianPage({
           description="Tambahkan peserta terlebih dahulu pada halaman detail kegiatan."
         />
       ) : (
-        <SectionCard title={JENIS_LABEL[mode]} description={JENIS_DESKRIPSI[mode]}>
+        <SectionCard title={JUDUL_WORKSHEET[mode]} description={KETERANGAN_WORKSHEET[mode]}>
           <LembarNilai
             jenis={mode}
             kegiatanId={aktif}

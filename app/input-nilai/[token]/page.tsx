@@ -46,8 +46,20 @@ const SCOPE_KE_MODE: Record<string, ModeNilai[]> = {
   harian: ["harian"],
   simulasi: ["simulasi"],
   sikap: ["sikap"],
-  akhir: ["akhir"],
-  semua: ["kap", "pretest", "posttest", "harian", "simulasi", "sikap", "akhir"],
+  // Cakupan "akhir" pada template = evaluasi harian (umum + fasilitator)
+  // sekaligus evaluasi akhir, sama seperti tiga form yang digantikannya.
+  akhir: ["harian_umum", "harian_pelatih", "akhir"],
+  semua: [
+    "kap",
+    "pretest",
+    "posttest",
+    "harian",
+    "simulasi",
+    "sikap",
+    "harian_umum",
+    "harian_pelatih",
+    "akhir",
+  ],
 };
 
 export default async function InputNilaiPage({ params }: { params: Promise<{ token: string }> }) {

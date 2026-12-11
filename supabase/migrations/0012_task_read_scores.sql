@@ -37,8 +37,7 @@ begin
              'date', k.date, 'aspect', k.aspect, 'score', k.score) order by k.date), '[]'::jsonb)
       into v_data
       from public.kap_records k
-     where k.kegiatan_id = t.kegiatan_id
-       and (t.registration_id is null or k.registration_id = t.registration_id);
+     where k.kegiatan_id = t.kegiatan_id;
 
   elsif p_kind = 'sikap' then
     select coalesce(jsonb_agg(jsonb_build_object(
@@ -57,8 +56,7 @@ begin
       into v_data
       from public.test_results r
      where r.kegiatan_id = t.kegiatan_id
-       and r.kind = p_kind
-       and (t.registration_id is null or r.registration_id = t.registration_id);
+       and r.kind = p_kind;
 
   elsif p_kind = 'harian' then
     select coalesce(jsonb_agg(jsonb_build_object(
@@ -69,8 +67,7 @@ begin
       into v_data
       from public.test_results r
      where r.kegiatan_id = t.kegiatan_id
-       and r.kind = 'daily'
-       and (t.registration_id is null or r.registration_id = t.registration_id);
+       and r.kind = 'daily';
 
   elsif p_kind = 'simulasi' then
     select coalesce(jsonb_agg(jsonb_build_object(
@@ -81,14 +78,15 @@ begin
      where s.kegiatan_id = t.kegiatan_id
        and (t.registration_id is null or s.registration_id = t.registration_id);
 
-  elsif p_kind = 'akhir' then
+  elsif p_kind in ('harian_umum', 'harian_pelatih', 'akhir') then
     select coalesce(jsonb_agg(jsonb_build_object(
              'id', e.id, 'form_type', e.form_type, 'date', e.date,
              'day_no', e.day_no, 'answers', e.answers, 'comment', e.comment)
              order by e.date desc), '[]'::jsonb)
       into v_data
       from public.evaluations e
-     where e.kegiatan_id = t.kegiatan_id;
+     where e.kegiatan_id = t.kegiatan_id
+       and e.form_type = p_kind;
   else
     return jsonb_build_object('ok', false, 'message', 'Jenis penilaian tidak dikenal.');
   end if;

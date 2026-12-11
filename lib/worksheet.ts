@@ -14,10 +14,26 @@
  *  - Tabulasi Perhitungan Evaluasi Akhir  → 10 butir
  */
 
-export type JenisWorksheet = "kap" | "sikap" | "pretest" | "posttest" | "harian" | "simulasi" | "akhir";
+export type JenisWorksheet =
+  | "kap"
+  | "sikap"
+  | "pretest"
+  | "posttest"
+  | "harian"
+  | "simulasi"
+  | "akhir"
+  | "harian_umum"
+  | "harian_pelatih";
+
+/** Jenis yang disimpan ke tabel `evaluations` (butir berskala 1–4). */
+export function jenisEvaluasi(jenis: JenisWorksheet) {
+  return jenis === "harian_umum" || jenis === "harian_pelatih" || jenis === "akhir";
+}
 
 export const JUDUL_WORKSHEET: Record<JenisWorksheet, string> = {
   kap: "DAFTAR PERKEMBANGAN KAP",
+  harian_umum: "EVALUASI HARIAN — UMUM",
+  harian_pelatih: "EVALUASI HARIAN — FASILITATOR",
   sikap: "NILAI SIKAP HARIAN",
   pretest: "PRE TEST",
   posttest: "POST TEST",
@@ -28,6 +44,10 @@ export const JUDUL_WORKSHEET: Record<JenisWorksheet, string> = {
 
 export const KETERANGAN_WORKSHEET: Record<JenisWorksheet, string> = {
   kap: "Satu baris per peserta, satu kolom per tanggal. Isi Pengetahuan, Sikap, dan Keterampilan pada kolom tanggal yang sama.",
+  harian_umum:
+    "Lima butir sheet \"Hari pertama/kedua\" pada Tabulasi Perhitungan Evaluasi Harian: keadaan hari ini, pelayanan panitia, fasilitas, keefisienan waktu, pemahaman materi. Skor 4–1; jumlah dan persentase dihitung otomatis.",
+  harian_pelatih:
+    "Tiga belas indikator fasilitator (Penguasaan Materi … Kerjasama Antar Tim Pengajar). Satu baris per fasilitator; kolom Kesimpulan dihitung otomatis.",
   sikap: "Lima indikator per tanggal. Kolom Total dihitung otomatis (rata-rata, seperti template).",
   pretest: "Nilai pre test satu kolom — sama seperti kolom PRE TEST pada sheet Nilai Akhir.",
   posttest: "Nilai post test satu kolom — dipakai untuk persentase kenaikan Pre & Post Test.",
