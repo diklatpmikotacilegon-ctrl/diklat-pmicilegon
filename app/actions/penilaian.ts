@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin, requireStaff } from "@/lib/auth";
 import { dariDatetimeLokalWib, formatDateTimeWib } from "@/lib/utils";
 import type { ActionState } from "@/app/actions/diklat";
+import { ITEM_FORM, kodeButir, totalSikap } from "@/lib/penilaian";
+import { skorSel as skorSelWorksheet, type JenisWorksheet } from "@/lib/worksheet";
 import {
   JUMLAH_BUTIR,
   PREFIX_FORM,
@@ -298,6 +300,22 @@ export async function buatTugasNilai(
   const sampai = selesai ? dariDatetimeLokalWib(selesai) : null;
   if (mulai && !dari) return { ok: false, message: "Jam mulai tidak valid." };
   if (selesai && !sampai) return { ok: false, message: "Jam berakhir tidak valid." };
+
+  // Jaga-jaga dari salah ketik tahun (mis. "0206-12-11" karena input manual):
+  // tugas dengan tanggal masa lalu/masa depan ekstrem akan selalu ditolak RPC
+  // dan tampak seperti "tautan tidak berlaku" tanpa penjelasan.
+  const tahunSekarang = new Date().getFullYear();
+  for (const [label, nilai] of [
+    ["Jam mulai", dari],
+    ["Jam berakhir", sampai],
+  ] as const) {
+    if (nilai && (nilai.getFullYear() < tahunSekarang - 1 || nilai.getFullYear() > tahunSekarang + 5)) {
+      return {
+        ok: false,
+        message: `${label} di luar rentang wajar (${nilai.getFullYear()}) — periksa kembali tahunnya.`,
+      };
+    }
+  }
   if (dari && sampai && sampai <= dari) {
     return { ok: false, message: "Jam berakhir harus setelah jam mulai." };
   }
@@ -505,3 +523,209 @@ export async function daftarTugas(kegiatanId: string): Promise<TugasRingkas[]> {
 }
 
 export type { JenisPenilaian };
+
+// ============================================================
+// Simpan worksheet (tabel nilai ala spreadsheet)
+// ============================================================
+/**
+ * Menyimpan satu lembar worksheet dari halaman staf.
+ *
+ * Payload `sheet` = array baris: { registration_id, <kunci kolom>: nilai }.
+ * Kunci kolom mengikuti template Drive:
+ *   kap      : p_<tanggal> / s_<tanggal> / k_<tanggal>
+ *   sikap    : disiplin_<tanggal> … kreativitas_<tanggal>
+ *   pretest  : nilai           (posttest sama)
+ *   harian   : skor_1 … skor_4
+ *   simulasi : sim_1 / sim_2
+ *   akhir    : a1 … a10 (kode butir baku)
+ *
+ * Kolom "auto" (Sub Total, Total, SKOR, N, KET, rata-rata) tidak dikirim —
+ * server menghitungnya ulang, jadi angka di layar tidak bisa menyimpang dari
+ * yang tersimpan.
+ */
+export async function simpanWorksheetStaff(fd: FormData): Promise<ActionState & { rows?: number }> {
+  const { supabase, profile } = await requireStaff();
+  const kegiatan = String(fd.get("kegiatan_id") ?? "").trim();
+  const mode = String(fd.get("mode") ?? "").trim() as JenisWorksheet | "akhir";
+  const materi = String(fd.get("materi") ?? "").trim();
+  const tanggal = String(fd.get("date") ?? "").trim() || new Date().toISOString().slice(0, 10);
+  const hari = Number(fd.get("day_no") ?? 1) || 1;
+  const daftarTanggal: string[] = JSON.parse(String(fd.get("rentang") ?? "[]"));
+  const entri: Record<string, string>[] = JSON.parse(String(fd.get("sheet") ?? "[]"));
+
+  if (!kegiatan) return { ok: false, message: "Kegiatan tidak dikenal." };
+  if (!entri.length) return { ok: false, message: "Belum ada sel yang diisi." };
+
+  let rows = 0;
+  const galat: string[] = [];
+
+  for (const baris of entri) {
+    const reg = String(baris.registration_id ?? "").trim();
+    if (!reg) continue;
+
+    if (mode === "kap") {
+      // Satu baris grid berisi P/S/K untuk banyak tanggal → beberapa record.
+      for (const t of daftarTanggal) {
+        for (const [awalan, aspect] of [
+          ["p", "pengetahuan"],
+          ["s", "sikap"],
+          ["k", "keterampilan"],
+        ] as const) {
+          const skor = skorSelWorksheet(baris[`${awalan}_${t}`]);
+          if (skor === null) continue;
+          const { error } = await supabase.from("kap_records").upsert(
+            {
+              kegiatan_id: kegiatan,
+              registration_id: reg,
+              date: t,
+              aspect,
+              score: skor,
+              assessor_id: profile.id,
+              notes: materi || null,
+            } as never,
+            { onConflict: "registration_id,date,aspect" }
+          );
+          if (error) galat.push(error.message);
+          else rows += 1;
+        }
+      }
+      continue;
+    }
+
+    if (mode === "sikap") {
+      for (const t of daftarTanggal) {
+        const isi = {
+          disiplin: skorSelWorksheet(baris[`disiplin_${t}`]),
+          kesopanan: skorSelWorksheet(baris[`kesopanan_${t}`]),
+          motivasi: skorSelWorksheet(baris[`motivasi_${t}`]),
+          kerjasama: skorSelWorksheet(baris[`kerjasama_${t}`]),
+          kreativitas: skorSelWorksheet(baris[`kreativitas_${t}`]),
+        };
+        if (Object.values(isi).every((v) => v === null)) continue;
+        const { error } = await supabase.from("attitude_scores").upsert(
+          {
+            kegiatan_id: kegiatan,
+            registration_id: reg,
+            date: t,
+            disiplin: isi.disiplin ?? 0,
+            kesopanan: isi.kesopanan ?? 0,
+            motivasi: isi.motivasi ?? 0,
+            kerjasama: isi.kerjasama ?? 0,
+            kreativitas: isi.kreativitas ?? 0,
+            total: totalSikap(isi),
+            assessor_id: profile.id,
+          } as never,
+          { onConflict: "registration_id,date" }
+        );
+        if (error) galat.push(error.message);
+        else rows += 1;
+      }
+      continue;
+    }
+
+    if (mode === "pretest" || mode === "posttest") {
+      const skor = skorSelWorksheet(baris.nilai);
+      if (skor === null) continue;
+      const { error } = await supabase.from("test_results").upsert(
+        {
+          kegiatan_id: kegiatan,
+          registration_id: reg,
+          kind: mode,
+          material_code: "",
+          date: tanggal,
+          score: skor,
+        } as never,
+        { onConflict: "registration_id,kind,material_code,date" }
+      );
+      if (error) galat.push(error.message);
+      else rows += 1;
+      continue;
+    }
+
+    if (mode === "harian") {
+      // Skor 1–4 per kolom materi → satu baris tes harian per baris grid.
+      const kolomMateri = Object.keys(baris).filter((k) => /^skor_[1-4]$/.test(k));
+      const isi = kolomMateri.map((k) => skorSelWorksheet(baris[k])).filter((v): v is number => v !== null);
+      if (!isi.length) continue;
+
+      const kode = [1, 2, 3, 4]
+        .map((n) => {
+          const v = skorSelWorksheet(baris[`skor_${n}`]);
+          return v === null ? "" : String(v);
+        })
+        .join("");
+      const { error } = await supabase.from("test_results").upsert(
+        {
+          kegiatan_id: kegiatan,
+          registration_id: reg,
+          kind: "daily",
+          material_code: `${materi || "TANPA MATERI"} · ${kode}`,
+          date: tanggal,
+          correct: isi.length,
+          total_questions: 4,
+          score: Number(((isi.reduce((a, v) => a + v, 0) / isi.length) * 25).toFixed(2)),
+        } as never,
+        { onConflict: "registration_id,kind,material_code,date" }
+      );
+      if (error) galat.push(error.message);
+      else rows += 1;
+      continue;
+    }
+
+    if (mode === "simulasi") {
+      for (const n of [1, 2]) {
+        const skor = skorSelWorksheet(baris[`sim_${n}`]);
+        if (skor === null) continue;
+        const { error } = await supabase.from("simulation_scores").upsert(
+          {
+            kegiatan_id: kegiatan,
+            registration_id: reg,
+            sim_no: n,
+            score: skor,
+            assessor_id: profile.id,
+            notes: materi || null,
+          } as never,
+          { onConflict: "registration_id,sim_no" }
+        );
+        if (error) galat.push(error.message);
+        else rows += 1;
+      }
+      continue;
+    }
+
+    if (mode === "akhir") {
+      // Butir a1..aN → satu baris evaluations (sama seperti form sebelumnya).
+      const answers = ITEM_FORM.akhir
+        .map((_, i) => ({ code: kodeButir("akhir", i), score: skorSelWorksheet(baris[kodeButir("akhir", i)]) }))
+        .filter((a): a is { code: string; score: number } => a.score !== null);
+      if (!answers.length) continue;
+
+      const n = answers.length;
+      const avg = answers.reduce((a, b) => a + b.score, 0) / n;
+      const baik = answers.filter((a) => a.score >= 3).length;
+      const kurang = answers.filter((a) => a.score <= 1).length;
+
+      const { error } = await supabase.from("evaluations").insert({
+        kegiatan_id: kegiatan,
+        form_type: "akhir",
+        date: tanggal,
+        day_no: hari,
+        answers: answers as never,
+        avg_score: Number(avg.toFixed(2)),
+        baik_pct: Number(((baik / n) * 100).toFixed(2)),
+        kurang_pct: Number(((kurang / n) * 100).toFixed(2)),
+        comment: materi || null,
+      } as never);
+      if (error) galat.push(error.message);
+      else rows += 1;
+    }
+  }
+
+  if (galat.length && !rows) {
+    return { ok: false, message: `Gagal menyimpan: ${galat[0]}` };
+  }
+
+  revalidateNilai(kegiatan);
+  const catatan = galat.length ? ` (${galat.length} sel gagal: ${galat[0]})` : "";
+  return { ok: true, message: `${rows} nilai tersimpan${catatan}.`, rows };
+}

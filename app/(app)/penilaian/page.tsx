@@ -4,8 +4,8 @@ import { requireStaff } from "@/lib/auth";
 import { JENIS_DESKRIPSI, JENIS_LABEL } from "@/lib/penilaian";
 import { isAdminRole } from "@/lib/auth";
 import { EmptyState, PageHeader, SectionCard } from "@/components/ui/page";
-import { FormNilai } from "@/components/penilaian/form-nilai";
-import { FormEvaluasi } from "@/components/penilaian/form-evaluasi";
+import { LembarNilai } from "@/components/penilaian/lembar-nilai";
+import { tanggalKolom } from "@/lib/worksheet";
 import { PanelTugas } from "./panel-tugas";
 import { Riwayat, type BarisRiwayat } from "./riwayat";
 import { daftarTugas } from "@/app/actions/penilaian";
@@ -74,38 +74,63 @@ async function muatRiwayat(kegiatanId: string): Promise<BarisRiwayat[]> {
 export default async function PenilaianPage({
   searchParams,
 }: {
-  searchParams: Promise<{ kegiatan?: string; reg?: string; mode?: string }>;
+  searchParams: Promise<{ kegiatan?: string; reg?: string; mode?: string; tgl?: string }>;
 }) {
   const sp = await searchParams;
   const { supabase, profile } = await requireStaff();
 
   const { data: kegiatan } = await supabase
     .from("kegiatan")
-    .select("id, name, batch, status")
+    .select("id, name, batch, status, start_date, training_id")
     .order("start_date", { ascending: false });
 
   const aktif = sp.kegiatan ?? kegiatan?.[0]?.id;
   const mode = (MODES as readonly string[]).includes(sp.mode ?? "") ? (sp.mode as (typeof MODES)[number]) : "kap";
 
-  const [{ data: regs }, { data: trainers }, tugas, riwayat] = await Promise.all([
+  const [
+    { data: regs },
+    { data: trainers },
+    { data: kapAda },
+    { data: sikapAda },
+    tugas,
+    riwayat,
+  ] = await Promise.all([
     aktif
       ? supabase
           .from("registrations")
-          .select("id, full_name, reg_no, status")
+          .select("id, full_name, reg_no, origin, status")
           .eq("kegiatan_id", aktif)
           .order("full_name")
       : Promise.resolve({ data: [] as never[] }),
     supabase.from("trainers").select("id, full_name").eq("is_active", true).order("full_name"),
+    aktif
+      ? supabase.from("kap_records").select("date").eq("kegiatan_id", aktif)
+      : Promise.resolve({ data: [] as never[] }),
+    aktif
+      ? supabase.from("attitude_scores").select("date").eq("kegiatan_id", aktif)
+      : Promise.resolve({ data: [] as never[] }),
     aktif ? daftarTugas(aktif) : Promise.resolve([]),
     aktif ? muatRiwayat(aktif) : Promise.resolve([] as BarisRiwayat[]),
   ]);
 
   const peserta = regs ?? [];
-  const regDipilih = sp.reg ?? peserta[0]?.id;
-  const namaDipilih = peserta.find((p) => p.id === regDipilih)?.full_name;
+  // Kolom tanggal mengikuti template: hari pertama kegiatan + tanggal yang
+  // sudah punya nilai + hari ini (bisa ditambah lewat parameter ?tgl=).
+  const dipakai = [
+    ...(kapAda ?? []).map((r) => r.date),
+    ...(sikapAda ?? []).map((r) => r.date),
+  ];
+  if (sp.tgl && /^\d{4}-\d{2}-\d{2}$/.test(sp.tgl) && !dipakai.includes(sp.tgl)) dipakai.push(sp.tgl);
+  const aktifRow = (kegiatan ?? []).find((k) => k.id === aktif);
+  const kolomTanggal = tanggalKolom(aktifRow?.start_date ?? null, dipakai, 14);
+
+  // SMK diambil dari jenis pelatihan (kolom "Standar Minimum Kelulusan" template).
+  const { data: pelatihan } = aktifRow?.training_id
+    ? await supabase.from("trainings").select("sk_percentage").eq("id", aktifRow.training_id).maybeSingle()
+    : { data: null };
+  const smk = Number(pelatihan?.sk_percentage ?? 75) || 75;
   const admin = isAdminRole(profile.role);
   const trainerList = (trainers ?? []).map((t) => ({ id: t.id, full_name: t.full_name }));
-  const hariIni = new Date().toISOString().slice(0, 10);
 
   return (
     <div className="space-y-6">
@@ -119,23 +144,13 @@ export default async function PenilaianPage({
         </Link>
       </PageHeader>
 
-      <form className="grid gap-3 rounded-xl border border-ink-200 bg-white p-4 sm:grid-cols-3">
+      <form className="grid gap-3 rounded-xl border border-ink-200 bg-white p-4 sm:grid-cols-2">
         <label className="block sm:col-span-1">
           <span className="label">Kegiatan</span>
           <select name="kegiatan" defaultValue={aktif} className="input">
             {(kegiatan ?? []).map((k) => (
               <option key={k.id} value={k.id}>
                 {k.name} — {k.batch}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="label">Peserta</span>
-          <select name="reg" defaultValue={regDipilih} className="input">
-            {peserta.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.full_name} {p.reg_no ? `· ${p.reg_no}` : ""}
               </option>
             ))}
           </select>
@@ -150,9 +165,9 @@ export default async function PenilaianPage({
             ))}
           </select>
         </label>
-        <div className="sm:col-span-3">
+        <div className="sm:col-span-2">
           <button type="submit" className="btn-primary text-sm">
-            <Sparkles className="h-4 w-4" /> Tampilkan form
+            <Sparkles className="h-4 w-4" /> Tampilkan lembar
           </button>
         </div>
       </form>
@@ -165,31 +180,19 @@ export default async function PenilaianPage({
         />
       ) : (
         <SectionCard title={JENIS_LABEL[mode]} description={JENIS_DESKRIPSI[mode]}>
-          {mode === "akhir" ? (
-            <div className="space-y-8">
-              <FormEvaluasi
-                kegiatanId={aktif}
-                formType="harian_umum"
-                hariKe={1}
-                tanggal={hariIni}
-              />
-              <div className="border-t border-ink-100 pt-6">
-                <FormEvaluasi
-                  kegiatanId={aktif}
-                  formType="harian_pelatih"
-                  hariKe={1}
-                  tanggal={hariIni}
-                  trainers={trainerList}
-                  kolomPelatih
-                />
-              </div>
-              <div className="border-t border-ink-100 pt-6">
-                <FormEvaluasi kegiatanId={aktif} formType="akhir" tanggal={hariIni} />
-              </div>
-            </div>
-          ) : (
-            <FormNilai mode={mode} kegiatanId={aktif} registrationId={regDipilih} namaPeserta={namaDipilih} />
-          )}
+          <LembarNilai
+            jenis={mode}
+            kegiatanId={aktif}
+            peserta={peserta.map((p) => ({
+              id: p.id,
+              full_name: p.full_name,
+              reg_no: p.reg_no,
+              origin: p.origin,
+            }))}
+            kolomTanggal={kolomTanggal}
+            trainerHarian={trainerList}
+            smk={smk}
+          />
         </SectionCard>
       )}
 

@@ -2,8 +2,9 @@ import Link from "next/link";
 import { AlertTriangle, ShieldCheck } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { createClient } from "@/lib/supabase/server";
-import { FormNilai, type ModeNilai } from "@/components/penilaian/form-nilai";
-import { FormEvaluasi } from "@/components/penilaian/form-evaluasi";
+import type { ModeNilai } from "@/components/penilaian/form-nilai";
+import { LembarToken, barisKePayload } from "@/components/penilaian/lembar-token";
+import { tanggalKolom, type JenisWorksheet } from "@/lib/worksheet";
 
 import { InputToken } from "./input-token";
 
@@ -37,15 +38,6 @@ function waktuLengkap(iso: string) {
   });
 }
 
-const JUDUL_MODE: Record<string, string> = {
-  kap: "Nilai KAP harian (pengetahuan, sikap, keterampilan)",
-  pretest: "Pre Test",
-  posttest: "Post Test",
-  harian: "Tes materi harian",
-  simulasi: "Nilai simulasi praktik",
-  sikap: "Skor sikap harian",
-  akhir: "Evaluasi akhir pelatihan",
-};
 
 const SCOPE_KE_MODE: Record<string, ModeNilai[]> = {
   kap: ["kap"],
@@ -89,8 +81,22 @@ export default async function InputNilaiPage({ params }: { params: Promise<{ tok
   }
 
   const peserta = k.peserta ?? [];
-  const hariIni = new Date().toISOString().slice(0, 10);
   const modes = SCOPE_KE_MODE[k.scope] ?? ["kap"];
+
+  // Buka lembar yang sudah berisi nilai sebelumnya (seperti membuka Excel),
+  // supaya penginput melihat sel yang kosong dan tinggal melengkapi.
+  const nilaiAwal: Partial<Record<ModeNilai, { ok?: boolean; rows?: unknown[] }>> = {};
+  await Promise.all(
+    modes.map(async (m) => {
+      const jenisWs: JenisWorksheet = m;
+      const { data } = await supabase.rpc("task_read_scores" as never, {
+        p_token: token,
+        p_kind: jenisWs,
+      } as never);
+      const res = data as { ok?: boolean; rows?: unknown[] } | null;
+      nilaiAwal[m] = res ?? { ok: false, rows: [] };
+    })
+  );
 
   return (
     <main className="mx-auto max-w-3xl space-y-5 px-4 py-10">
@@ -130,64 +136,20 @@ export default async function InputNilaiPage({ params }: { params: Promise<{ tok
       {peserta.length === 0 ? (
         <p className="card card-pad text-sm text-ink-600">Belum ada peserta pada kegiatan ini.</p>
       ) : (
-        modes.map((mode) => (
-          <section key={mode} className="card card-pad">
-            <h2 className="mb-3 text-sm font-semibold text-ink-950">{JUDUL_MODE[mode] ?? mode}</h2>
-            {mode === "akhir" ? (
-              <div className="space-y-6">
-                <FormEvaluasi
-                  kegiatanId={k.kegiatan_id}
-                  formType="harian_umum"
-                  hariKe={1}
-                  tanggal={hariIni}
-                  simpan={async (payload) => {
-                    "use server";
-                    return simpanLewatToken(token, peserta[0].id, "akhir", payload);
-                  }}
-                />
-                <div className="border-t border-ink-100 pt-6">
-                  <FormEvaluasi
-                    kegiatanId={k.kegiatan_id}
-                    formType="harian_pelatih"
-                    hariKe={1}
-                    tanggal={hariIni}
-                    kolomPelatih
-                    simpan={async (payload) => {
-                      "use server";
-                      return simpanLewatToken(token, peserta[0].id, "akhir", payload);
-                    }}
-                  />
-                </div>
-                <div className="border-t border-ink-100 pt-6">
-                  <FormEvaluasi
-                    kegiatanId={k.kegiatan_id}
-                    formType="akhir"
-                    tanggal={hariIni}
-                    simpan={async (payload) => {
-                      "use server";
-                      return simpanLewatToken(token, peserta[0].id, "akhir", payload);
-                    }}
-                  />
-                </div>
-              </div>
-            ) : (
-              peserta.map((p) => (
-                <div key={p.id} className="mb-6 border-b border-ink-100 pb-6 last:mb-0 last:border-0 last:pb-0">
-                  <FormNilai
-                    mode={mode}
-                    kegiatanId={k.kegiatan_id}
-                    registrationId={p.id}
-                    namaPeserta={`${p.full_name}${p.reg_no ? ` · ${p.reg_no}` : ""}`}
-                    simpan={async (payload) => {
-                      "use server";
-                      return simpanLewatToken(token, p.id, mode, payload);
-                    }}
-                  />
-                </div>
-              ))
-            )}
-          </section>
-        ))
+        <LembarToken
+          token={token}
+          kegiatanId={k.kegiatan_id}
+          modes={modes}
+          peserta={peserta.map((p) => ({
+            id: p.id,
+            full_name: p.full_name,
+            reg_no: p.reg_no,
+            origin: null,
+          }))}
+          kolomTanggal={tanggalKolom(k.kegiatan?.start_date ?? null, [], 14)}
+          awal={nilaiAwal}
+          simpan={(payload, meta) => simpanToken(token, payload, meta)}
+        />
       )}
 
       <InputToken />
@@ -195,73 +157,62 @@ export default async function InputNilaiPage({ params }: { params: Promise<{ tok
   );
 }
 
-async function simpanLewatToken(
+/**
+ * Simpan worksheet dari halaman token.
+ *
+ * Setiap baris grid dipecah menjadi panggilan `task_write_scores` (RPC yang
+ * memvalidasi token, jendela waktu, dan cakupan), jadi aturan keamanan tetap
+ * satu pintu seperti sebelumnya. Berbeda dengan form lama yang mengirim satu
+ * isian, di sini satu klik menyimpan seluruh tabel.
+ */
+async function simpanToken(
   token: string,
-  registrationId: string,
-  mode: ModeNilai,
-  payload: Record<string, unknown>
+  payload: { jenis: JenisWorksheet; entri: Record<string, unknown>[] },
+  meta: { tanggal: string; materi: string; hari: number; daftarTanggal: string[] }
 ) {
   "use server";
   const supabase = await createClient();
+  let tersimpan = 0;
+  let gagal: string | null = null;
 
-  // Bentuk payload disesuaikan dengan yang diharapkan task_write_scores.
-  let body: Record<string, unknown> = { date: payload.date };
-  if (mode === "akhir") {
-    body = {
-      date: payload.date,
-      // Form baku harian mengirim day_no; evaluasi akhir tidak.
-      form_type: payload.form_type ?? "akhir",
-      day_no: payload.day_no ?? null,
-      comment: payload.comment ?? null,
-      answers: payload.answers,
-    };
-  } else if (mode === "kap") {
-    body = {
-      date: payload.date,
-      // Level + catatan digabung seperti pada aksi staf agar template KAP
-      // tetap bisa dipisah per hari.
-      notes: [payload.level, payload.notes].filter(Boolean).join(" — ") || null,
-      items: [
-        { aspect: "pengetahuan", score: Number(payload.pengetahuan) || null },
-        { aspect: "sikap", score: Number(payload.sikap) || null },
-        { aspect: "keterampilan", score: Number(payload.keterampilan) || null },
-      ].filter((i) => i.score !== null),
-    };
-  } else if (mode === "sikap") {
-    body = {
-      date: payload.date,
-      disiplin: payload.disiplin,
-      kesopanan: payload.kesopanan,
-      motivasi: payload.motivasi,
-      kerjasama: payload.kerjasama,
-      kreativitas: payload.kreativitas,
-    };
-  } else if (mode === "simulasi") {
-    body = { sim_no: payload.sim_no, score: payload.score, notes: payload.notes ?? null };
-  } else {
-    body = {
-      date: payload.date,
-      material_code: payload.material_code ?? null,
-      correct: payload.correct,
-      total_questions: payload.total_questions,
-      score:
-        payload.total_questions && Number(payload.total_questions) > 0
-          ? Math.round((Number(payload.correct) / Number(payload.total_questions)) * 10000) / 100
-          : 0,
-    };
+  for (const baris of payload.entri) {
+    const reg = String(baris.registration_id ?? "");
+    if (!reg) continue;
+
+    // Satu baris grid bisa memuat beberapa tanggal (KAP/sikap), jadi tiap
+    // tanggal dikirim sebagai satu panggilan terpisah.
+    const tanggal =
+      payload.jenis === "kap" || payload.jenis === "sikap"
+        ? meta.daftarTanggal.filter((t) =>
+            Object.keys(baris).some((k) => k.endsWith(`_${t}`) && String(baris[k] ?? "").trim())
+          )
+        : [meta.tanggal];
+
+    for (const t of tanggal) {
+      const satuTanggal = { ...meta, tanggal: t, daftarTanggal: [t] };
+      const hasil = barisKePayload(payload.jenis, baris, satuTanggal);
+      if (!hasil) continue;
+
+      const { data, error } = await supabase.rpc("task_write_scores" as never, {
+        p_token: token,
+        p_registration_id: reg,
+        p_kind: hasil.kind,
+        p_payload: hasil.payload,
+      } as never);
+
+      const res = data as { ok?: boolean; message?: string; rows?: number } | null;
+      if (error) gagal ??= error.message;
+      else if (!res?.ok) gagal ??= res?.message ?? "Gagal menyimpan.";
+      else tersimpan += 1;
+    }
   }
 
-  const { data, error } = await supabase.rpc("task_write_scores" as never, {
-    p_token: token,
-    p_registration_id: registrationId,
-    p_kind: mode,
-    p_payload: body,
-  } as never);
-
-  if (error) return { ok: false, message: error.message };
-  const res = data as { ok?: boolean; message?: string; rows?: number } | null;
+  if (!tersimpan) return { ok: false, message: gagal ?? "Belum ada sel yang diisi." };
   return {
-    ok: Boolean(res?.ok),
-    message: res?.ok ? `Tersimpan (${res?.rows ?? 1} baris).` : (res?.message ?? "Gagal menyimpan."),
+    ok: true,
+    message: `${tersimpan} baris tersimpan${gagal ? ` — sebagian gagal: ${gagal}` : ""}.`,
+    rows: tersimpan,
   };
 }
+
+
