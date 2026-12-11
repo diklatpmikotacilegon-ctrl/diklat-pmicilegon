@@ -26,7 +26,7 @@ export const JENIS_DESKRIPSI: Record<JenisPenilaian, string> = {
   harian: "Tes materi per topik beserta analisis butir (Rekap KAP / Template Rekap Nilai).",
   simulasi: "Nilai simulasi praktik (Simulasi 1, Simulasi 2, …).",
   sikap: "Skor sikap harian: disiplin, kesopanan, motivasi, kerjasama, kreativitas.",
-  akhir: "Evaluasi akhir pelatihan skala Likert 1–4 (Tabulasi Evaluasi Akhir).",
+  akhir: "Evaluasi harian (umum 5 butir & fasilitator 13 indikator) serta evaluasi akhir 10 butir — skala Likert 1–4 sesuai Tabulasi Perhitungan Evaluasi.",
 };
 
 /** Aspek KAP — bobot mengikuti SCORE_WEIGHTS (40% P, 20% S, 40% K). */

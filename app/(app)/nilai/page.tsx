@@ -97,12 +97,26 @@ export default async function NilaiPage({
         <Link href={aktif ? `/nilai/unduh?kegiatan=${aktif}` : "/nilai"} className="btn-ghost text-xs">
           <Download className="h-4 w-4" /> Tabulasi (CSV)
         </Link>
-        <Link
-          href={aktif ? `/nilai/unduh-evaluasi?kegiatan=${aktif}&form=harian_umum` : "/nilai"}
-          className="btn-ghost text-xs"
-        >
-          <Download className="h-4 w-4" /> Tabulasi evaluasi
-        </Link>
+        {aktif && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-ink-400">Tabulasi evaluasi:</span>
+            {[
+              { form: "harian_umum", label: "Harian umum" },
+              { form: "harian_pelatih", label: "Fasilitator" },
+              { form: "akhir", label: "Akhir" },
+              { form: "perilaku", label: "Perilaku" },
+            ].map((f) => (
+              <Link
+                key={f.form}
+                href={`/nilai/unduh-evaluasi?kegiatan=${aktif}&form=${f.form}`}
+                className="badge bg-ink-100 text-ink-700 hover:bg-ink-200"
+                title={`Unduh tabulasi ${f.label} (CSV)`}
+              >
+                <Download className="mr-1 h-3 w-3" /> {f.label}
+              </Link>
+            ))}
+          </div>
+        )}
       </form>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
