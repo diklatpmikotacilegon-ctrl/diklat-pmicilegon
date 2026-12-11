@@ -20,6 +20,10 @@ export function Logo({ className, size = 36 }: { className?: string; size?: numb
         alt="Logo PMI"
         width={size}
         height={size}
+        // Berkas hanya 46 KB dan ditampilkan maksimal 56 px. Melewati
+        // pengoptimal gambar membuat logo tetap tampil walau `sharp` tidak
+        // tersedia di runtime (sebelumnya /_next/image menjawab 500).
+        unoptimized
         className="h-full w-full object-contain p-[6%]"
         priority
       />
