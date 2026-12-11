@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { LembarNilai, type HasilSimpan } from "./lembar-nilai";
+import { LembarNilai, susunNilaiAwal, type HasilSimpan } from "./lembar-nilai";
 import type { ModeNilai } from "./form-nilai";
 import { JUDUL_WORKSHEET, skorSel, type JenisWorksheet } from "@/lib/worksheet";
+import type { BarisWorksheet } from "./worksheet-grid";
 import { cn } from "@/lib/utils";
 
 
@@ -43,51 +44,37 @@ export function LembarToken({
   const [aktif, setAktif] = useState<ModeNilai>(modes[0] ?? "kap");
 
   /**
+   * Isian semua tab disimpan di sini. Hanya tab aktif yang dirender agar
+   * halaman tidak mengirim 7 tabel sekaligus (HTML membengkak dan lambat di
+   * ponsel), tetapi berpindah tab tidak menghilangkan angka yang sudah diketik.
+   */
+  const [barisSemua, setBarisSemua] = useState<Partial<Record<ModeNilai, BarisWorksheet[]>>>({});
+
+  function barisUntuk(m: ModeNilai): BarisWorksheet[] {
+    return (
+      barisSemua[m] ??
+      peserta.map((p) => ({
+        key: p.id,
+        label: p.full_name,
+        sublabel: [p.reg_no, p.origin].filter(Boolean).join(" · "),
+        nilai: nilaiAwal(m)[p.id] ?? {},
+      }))
+    );
+  }
+
+  /**
    * Nilai yang sudah ada di database diubah ke bentuk sel grid
    * (`{ [registration_id]: { [kolom]: nilai } }`) supaya langsung tampil.
    */
-  const nilaiAwal = useMemo(() => {
+  const nilaiAwalSemua = useMemo(() => {
     const perMode: Partial<Record<ModeNilai, Record<string, Record<string, string>>>> = {};
-
     for (const m of modes) {
-      const rows = (awal[m]?.rows ?? []) as Record<string, unknown>[];
-      const peta: Record<string, Record<string, string>> = {};
-
-      for (const r of rows) {
-        const reg = String(r.registration_id ?? "");
-        if (!reg) continue;
-        peta[reg] ??= {};
-
-        if (m === "kap") {
-          const t = String(r.date ?? "");
-          const aspect = String(r.aspect ?? "");
-          const awalan = aspect === "pengetahuan" ? "p" : aspect === "sikap" ? "s" : "k";
-          peta[reg][`${awalan}_${t}`] = String(r.score ?? "");
-        } else if (m === "sikap") {
-          const t = String(r.date ?? "");
-          for (const it of ["disiplin", "kesopanan", "motivasi", "kerjasama", "kreativitas"]) {
-            if (r[it] !== null && r[it] !== undefined) peta[reg][`${it}_${t}`] = String(r[it]);
-          }
-        } else if (m === "pretest" || m === "posttest") {
-          if (r.score !== null && r.score !== undefined) peta[reg].nilai = String(r.score);
-        } else if (m === "harian") {
-          // material_code menyimpan pola skor "3 2 4 1" agar sel bisa direkonstruksi.
-          const kode = String(r.material_code ?? "").split("·").pop()?.trim() ?? "";
-          const angka = kode.replace(/\s/g, "").split("");
-          angka.slice(0, 4).forEach((n, i) => {
-            if (n) peta[reg][`skor_${i + 1}`] = n;
-          });
-        } else if (m === "simulasi") {
-          const n = Number(r.sim_no ?? 0);
-          if (n >= 1 && n <= 2) peta[reg][`sim_${n}`] = String(r.score ?? "");
-        }
-      }
-
-      perMode[m] = peta;
+      perMode[m] = susunNilaiAwal(m, (awal[m]?.rows ?? []) as Record<string, unknown>[]);
     }
-
     return perMode;
   }, [awal, modes]);
+
+  const nilaiAwal = (m: ModeNilai) => nilaiAwalSemua[m] ?? {};
 
   const urut: ModeNilai[] = modes;
 
@@ -113,19 +100,22 @@ export function LembarToken({
         ))}
       </div>
 
-      {/* Hanya lembar aktif yang dirender supaya isian tidak hilang saat pindah tab. */}
-      {urut.map((m) => (
-        <section key={m} className={cn("card card-pad", aktif !== m && "hidden")}>
-          <LembarNilai
-            jenis={m}
-            kegiatanId={kegiatanId}
-            peserta={peserta}
-            kolomTanggal={kolomTanggal}
-            nilaiAwal={nilaiAwal[m]}
-            simpan={simpan}
-          />
-        </section>
-      ))}
+      {urut
+        .filter((m) => m === aktif)
+        .map((m) => (
+          <section key={m} className="card card-pad">
+            <LembarNilai
+              jenis={m}
+              kegiatanId={kegiatanId}
+              peserta={peserta}
+              kolomTanggal={kolomTanggal}
+              nilaiAwal={nilaiAwalSemua[m]}
+              barisLuar={barisUntuk(m)}
+              onBaris={(barisBaru) => setBarisSemua((lama) => ({ ...lama, [m]: barisBaru }))}
+              simpan={simpan}
+            />
+          </section>
+        ))}
     </div>
   );
 }

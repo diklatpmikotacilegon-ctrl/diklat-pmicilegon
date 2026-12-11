@@ -4,7 +4,7 @@ import { requireStaff } from "@/lib/auth";
 import { JENIS_DESKRIPSI, JENIS_LABEL } from "@/lib/penilaian";
 import { isAdminRole } from "@/lib/auth";
 import { EmptyState, PageHeader, SectionCard } from "@/components/ui/page";
-import { LembarNilai } from "@/components/penilaian/lembar-nilai";
+import { LembarNilai, susunNilaiAwal } from "@/components/penilaian/lembar-nilai";
 import { tanggalKolom } from "@/lib/worksheet";
 import { PanelTugas } from "./panel-tugas";
 import { Riwayat, type BarisRiwayat } from "./riwayat";
@@ -132,6 +132,37 @@ export default async function PenilaianPage({
   const admin = isAdminRole(profile.role);
   const trainerList = (trainers ?? []).map((t) => ({ id: t.id, full_name: t.full_name }));
 
+  // Nilai yang sudah tersimpan dimuat ke sel grid, sama seperti membuka file
+  // Excel yang sudah berisi angka: penginput tidak perlu mengetik ulang.
+  const kueriNilai =
+    !aktif
+      ? null
+      : mode === "kap"
+      ? supabase.from("kap_records").select("registration_id, date, aspect, score").eq("kegiatan_id", aktif)
+      : mode === "sikap"
+        ? supabase
+            .from("attitude_scores")
+            .select("registration_id, date, disiplin, kesopanan, motivasi, kerjasama, kreativitas")
+            .eq("kegiatan_id", aktif)
+        : mode === "pretest" || mode === "posttest"
+          ? supabase
+              .from("test_results")
+              .select("registration_id, score")
+              .eq("kegiatan_id", aktif)
+              .eq("kind", mode)
+          : mode === "harian"
+            ? supabase
+                .from("test_results")
+                .select("registration_id, material_code")
+                .eq("kegiatan_id", aktif)
+                .eq("kind", "daily")
+            : mode === "simulasi"
+              ? supabase.from("simulation_scores").select("registration_id, sim_no, score").eq("kegiatan_id", aktif)
+              : null;
+
+  const { data: barisNilai } = kueriNilai ? await kueriNilai : { data: [] as never[] };
+  const nilaiAwal = susunNilaiAwal(mode, (barisNilai ?? []) as Record<string, unknown>[]);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -192,6 +223,7 @@ export default async function PenilaianPage({
             kolomTanggal={kolomTanggal}
             trainerHarian={trainerList}
             smk={smk}
+            nilaiAwal={nilaiAwal}
           />
         </SectionCard>
       )}

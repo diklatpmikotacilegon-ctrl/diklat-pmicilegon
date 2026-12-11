@@ -57,6 +57,8 @@ export function LembarNilai({
   smk = 75,
   simpan,
   nilaiAwal,
+  barisLuar,
+  onBaris,
 }: {
   jenis: JenisWorksheet;
   kegiatanId: string;
@@ -68,8 +70,10 @@ export function LembarNilai({
   simpan?: SimpanWorksheet;
   /** Isi sel yang sudah tersimpan, per registration_id. */
   nilaiAwal?: Record<string, Record<string, string>>;
+  barisLuar?: BarisWorksheet[];
+  onBaris?: (baris: BarisWorksheet[]) => void;
 }) {
-  const [baris, setBaris] = useState<BarisWorksheet[]>(() =>
+  const [barisLokal, setBaris] = useState<BarisWorksheet[]>(() =>
     peserta.map((p) => ({
       key: p.id,
       label: p.full_name,
@@ -77,6 +81,7 @@ export function LembarNilai({
       nilai: nilaiAwal?.[p.id] ?? {},
     }))
   );
+  const baris = barisLuar ?? barisLokal;
   const [meta, setMeta] = useState({
     materi: "",
     tanggal: hariIniWib(),
@@ -87,9 +92,11 @@ export function LembarNilai({
   const router = useRouter();
 
   function ubah(key: string, kolomKey: string, nilai: string) {
-    setBaris((lama) =>
-      lama.map((b) => (b.key === key ? { ...b, nilai: { ...b.nilai, [kolomKey]: nilai } } : b))
+    const berikut = baris.map((b) =>
+      b.key === key ? { ...b, nilai: { ...b.nilai, [kolomKey]: nilai } } : b
     );
+    if (onBaris) onBaris(berikut);
+    else setBaris(berikut);
   }
 
   // ---- Susunan kolom per jenis (mengikuti template) ----
@@ -441,3 +448,50 @@ export function LembarNilai({
 
 /** Butir fasilitator (13 indikator) — diekspor agar halaman bisa memakainya. */
 export const INDIKATOR_FASILITATOR = EVALUASI_HARIAN_PELATIH;
+
+/**
+ * Susun nilai awal untuk grid dari baris database.
+ *
+ * Fungsi ini dipakai halaman staf: tanpa ini, grid akan tampil kosong meski
+ * nilai sudah tersimpan, sehingga penginput bisa tidak sengaja menimpa nilai
+ * lama dengan sel kosong. Bentuk kunci selnya sama dengan `LembarToken`.
+ */
+export function susunNilaiAwal(
+  mode: JenisWorksheet,
+  rows: Record<string, unknown>[]
+): Record<string, Record<string, string>> {
+  const peta: Record<string, Record<string, string>> = {};
+
+  for (const r of rows) {
+    const reg = String(r.registration_id ?? "");
+    if (!reg) continue;
+    peta[reg] ??= {};
+
+    if (mode === "kap") {
+      const t = String(r.date ?? "");
+      const awalan = r.aspect === "pengetahuan" ? "p" : r.aspect === "sikap" ? "s" : "k";
+      peta[reg][`${awalan}_${t}`] = String(r.score ?? "");
+    } else if (mode === "sikap") {
+      const t = String(r.date ?? "");
+      for (const it of ["disiplin", "kesopanan", "motivasi", "kerjasama", "kreativitas"]) {
+        if (r[it] !== null && r[it] !== undefined) peta[reg][`${it}_${t}`] = String(r[it]);
+      }
+    } else if (mode === "pretest" || mode === "posttest") {
+      if (r.score !== null && r.score !== undefined) peta[reg].nilai = String(r.score);
+    } else if (mode === "harian") {
+      const kode = String(r.material_code ?? "").split("·").pop()?.trim() ?? "";
+      kode
+        .replace(/\s/g, "")
+        .split("")
+        .slice(0, 4)
+        .forEach((n, i) => {
+          if (n) peta[reg][`skor_${i + 1}`] = n;
+        });
+    } else if (mode === "simulasi") {
+      const n = Number(r.sim_no ?? 0);
+      if (n >= 1 && n <= 2) peta[reg][`sim_${n}`] = String(r.score ?? "");
+    }
+  }
+
+  return peta;
+}

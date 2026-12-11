@@ -83,6 +83,7 @@ export default async function InputNilaiPage({ params }: { params: Promise<{ tok
   const peserta = k.peserta ?? [];
   const modes = SCOPE_KE_MODE[k.scope] ?? ["kap"];
 
+
   // Buka lembar yang sudah berisi nilai sebelumnya (seperti membuka Excel),
   // supaya penginput melihat sel yang kosong dan tinggal melengkapi.
   const nilaiAwal: Partial<Record<ModeNilai, { ok?: boolean; rows?: unknown[] }>> = {};
@@ -97,6 +98,14 @@ export default async function InputNilaiPage({ params }: { params: Promise<{ tok
       nilaiAwal[m] = res ?? { ok: false, rows: [] };
     })
   );
+
+  // Kolom tanggal pada grid KAP/sikap = hari pertama kegiatan + tanggal yang
+  // sudah berisi nilai + hari ini, supaya nilai lama selalu terlihat.
+  const tanggalTerpakai = Object.values(nilaiAwal)
+    .flatMap((v) => (v?.rows ?? []) as Record<string, unknown>[])
+    .map((r) => String(r.date ?? "").slice(0, 10))
+    .filter((t) => /^\d{4}-\d{2}-\d{2}$/.test(t));
+  const kolomTanggal = tanggalKolom(k.kegiatan?.start_date ?? null, tanggalTerpakai, 14);
 
   return (
     <main className="mx-auto max-w-3xl space-y-5 px-4 py-10">
@@ -146,9 +155,12 @@ export default async function InputNilaiPage({ params }: { params: Promise<{ tok
             reg_no: p.reg_no,
             origin: null,
           }))}
-          kolomTanggal={tanggalKolom(k.kegiatan?.start_date ?? null, [], 14)}
+          kolomTanggal={kolomTanggal}
           awal={nilaiAwal}
-          simpan={(payload, meta) => simpanToken(token, payload, meta)}
+          simpan={async (payload, meta) => {
+            "use server";
+            return simpanToken(token, payload, meta);
+          }}
         />
       )}
 
@@ -170,7 +182,6 @@ async function simpanToken(
   payload: { jenis: JenisWorksheet; entri: Record<string, unknown>[] },
   meta: { tanggal: string; materi: string; hari: number; daftarTanggal: string[] }
 ) {
-  "use server";
   const supabase = await createClient();
   let tersimpan = 0;
   let gagal: string | null = null;
