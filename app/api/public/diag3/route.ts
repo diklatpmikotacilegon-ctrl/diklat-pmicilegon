@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
  *
  * Tidak mengembalikan token. Hapus setelah diagnosis selesai.
  */
-export async function GET() {
+export async function GET(request: Request) {
   const jar: { name: string; value: string }[] = [];
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -34,7 +34,7 @@ export async function GET() {
   if (error) return NextResponse.json({ login: "gagal", message: error.message });
 
   const cookie = jar.map((c) => `${c.name}=${c.value}`).join("; ");
-  const origin = new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost").origin;
+  const origin = new URL(request.url).origin;
 
   async function probe(path: string, rsc: boolean) {
     const url = origin + path + (rsc ? "?_rsc=probe1" : "");
