@@ -261,7 +261,13 @@ export function PanelDrive({
             >
               <option value="">— pilih spreadsheet —</option>
               {dokumen
-                .filter((d) => /xlsx|xls|csv|spreadsheet/i.test(d.nama))
+                // Semua berkas yang mungkin berisi tabel peserta: yang ditandai
+                // `tabel_peserta`, dan berkas spreadsheet bernama umum.
+                .filter(
+                  (d) =>
+                    d.kunci === "tabel_peserta" ||
+                    /xlsx|xls|csv|spreadsheet|peserta|rekap|nilai/i.test(d.nama)
+                )
                 .map((d) => (
                   <option key={d.kunci} value={d.file_id ?? ""}>
                     {d.nama} · {d.subfolder}
