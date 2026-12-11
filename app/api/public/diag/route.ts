@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 /**
  * ENDPOINT DIAGNOSTIK SEMENTARA — bukan bagian fitur aplikasi.
  *
- * Menjalankan login langsung ke GoTrue lalu mengembalikan error mentah
+ * Menjalankan login/signup langsung ke GoTrue lalu mengembalikan error mentah
  * (message, status, code) yang biasanya disembunyikan oleh pesanAuth().
  * Hanya menerima email yang terdaftar di allowlist akun demo, dan tidak
  * pernah mengembalikan token/sesi. Hapus berkas ini setelah akar masalah
@@ -33,6 +33,28 @@ export async function GET(request: Request) {
   );
 
   const started = Date.now();
+  const mode = url.searchParams.get("mode") ?? "login";
+
+  // mode=signup: mendaftarkan email baru sekali pakai. Dipakai hanya untuk
+  // membedakan kegagalan pada jalur BACA (login) vs TULIS (insert user).
+  if (mode === "signup") {
+    const probe = `probe+${Date.now()}@diklatpmi.test`;
+    const { data: sData, error: sErr } = await supabase.auth.signUp({
+      email: probe,
+      password: "ProbeSementara123!",
+    });
+    return NextResponse.json({
+      mode,
+      ok: !sErr,
+      ms: Date.now() - started,
+      probe,
+      message: sErr?.message ?? null,
+      status: sErr?.status ?? null,
+      code: (sErr as { code?: string } | null)?.code ?? null,
+      userId: sData?.user?.id ?? null,
+    });
+  }
+
   try {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     const ms = Date.now() - started;
