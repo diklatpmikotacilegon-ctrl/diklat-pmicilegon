@@ -65,6 +65,10 @@ dan laporan pelaksanaan).
   SECURITY DEFINER untuk halaman publik `/cek-sertifikat` (hanya field publik).
 - `supabase/migrations/0005_security_invoker_views.sql` — hardening view:
   `security_invoker = true` pada `v_final_scores` dan `v_profiles`.
+- `supabase/migrations/0006_storage_notifications.sql` — bucket privat
+  `dokumen-register` (20 MB/berkas, policy staf), tabel `notifications`
+  (personal atau per peran) + fungsi `notify_user`, kolom `file_mime`/`file_size`
+  pada `compliance_documents`.
 
 ## Menjalankan secara lokal
 
@@ -91,6 +95,21 @@ SUPABASE_SERVICE_ROLE_KEY=
 | Peserta | `relawan@diklatpmi.test` | `Simdiklat2026!` |
 
 > Ganti kata sandi akun demo sebelum produksi.
+
+## Fitur v1.1
+
+- **Unggah dokumen register** — halaman `/dokumen` kini punya tombol unggah per
+  item checklist. Berkas disimpan di bucket privat `dokumen-register`
+  (path `{kegiatan_id}/{kode}/{timestamp}-{slug}.{ext}`), unduhan memakai signed
+  URL 15 menit, dan status otomatis menjadi `uploaded`.
+- **Notifikasi in-app** — lonceng di topbar + halaman `/notifikasi`. Notifikasi
+  dikirim otomatis saat status pendaftaran berubah, dokumen diverifikasi,
+  register diajukan/disetujui, dan sertifikat terbit. Penerima bisa personal
+  (`recipient_id`) atau per peran (`role_audience`).
+- **QR verifikasi & cetak sertifikat** — `/sertifikat/cetak/[id]` menampilkan
+  lembar sertifikat A4 landscape siap cetak/PDF dengan QR yang menuju
+  `/cek-sertifikat?pin=…`. Staf bisa membuka semua sertifikat; peserta hanya
+  sertifikat miliknya.
 
 ## Deploy
 
