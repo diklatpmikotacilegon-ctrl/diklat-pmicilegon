@@ -259,3 +259,23 @@ create policy reg_insert on public.registrations
       )
     )
   );
+
+-- ============================================================
+-- 0011b — Format baku Drive + masa berlaku ber-jam
+-- (diterapkan di produksi sebagai migrasi
+--  "form_baku_day_no_and_task_window" & "task_by_token_respect_starts_at")
+-- ============================================================
+
+-- Evaluasi harian ditabulasi per hari (sheet "Hari pertama", "Hari kedua", …).
+alter table public.evaluations add column if not exists day_no integer;
+
+-- Tugas input nilai punya jendela waktu penuh, bukan hanya tanggal.
+-- Sebelumnya expires_at diisi 00:00 sehingga tugas kedaluwarsa di awal hari.
+alter table public.assessment_tasks add column if not exists starts_at timestamptz;
+
+-- RPC assessment_task_context / assessment_task_by_token / task_write_scores
+-- WAJIB memeriksa:
+--   revoked_at is null
+--   and (expires_at is null or expires_at > now())
+--   and (starts_at is null or starts_at <= now())
+-- tanpa starts_at, tugas "terjadwal" bisa dipakai lebih awal.
