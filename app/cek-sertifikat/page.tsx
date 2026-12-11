@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { Award, CheckCircle2, Search, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, Award, CheckCircle2, Search, ShieldCheck, XCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { fetchCertificate, type PublicCertificate } from "@/lib/certificate";
+import { fetchCertificate } from "@/lib/certificate";
 import { formatDate } from "@/lib/utils";
 import { Logo } from "@/components/brand/logo";
 
@@ -15,7 +15,8 @@ export default async function CekSertifikatPage({
   const { pin } = await searchParams;
   const supabase = await createClient();
 
-  const cert: PublicCertificate | null = pin ? await fetchCertificate(supabase, pin) : null;
+  const lookup = pin ? await fetchCertificate(supabase, pin) : null;
+  const cert = lookup?.status === "found" ? lookup.certificate : null;
 
   return (
     <div className="min-h-screen bg-ink-50">
@@ -105,6 +106,15 @@ export default async function CekSertifikatPage({
                 <div className="border-t border-ink-100 bg-ink-50 px-6 py-3 text-[11px] text-ink-500">
                   Verifikasi berjenjang: PMI Kota Cilegon → PMI Provinsi Banten → Badiklat PMI Pusat.
                 </div>
+              </div>
+            ) : lookup?.status === "error" ? (
+              <div className="card flex flex-col items-center gap-2 px-6 py-10 text-center">
+                <AlertTriangle className="h-10 w-10 text-amber-500" />
+                <p className="font-semibold text-ink-900">Verifikasi belum dapat dilakukan</p>
+                <p className="max-w-sm text-sm text-ink-500">
+                  Layanan basis data sedang tidak dapat dihubungi. Coba beberapa saat lagi;
+                  PIN Anda tidak dianggap tidak sah.
+                </p>
               </div>
             ) : (
               <div className="card flex flex-col items-center gap-2 px-6 py-10 text-center">

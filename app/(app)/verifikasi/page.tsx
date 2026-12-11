@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CheckCircle2, Clock, FileCheck2, MessageSquareWarning, ShieldCheck } from "lucide-react";
-import { requireStaff } from "@/lib/auth";
+import { requireVerifier } from "@/lib/auth";
 import { formatDate } from "@/lib/utils";
 import { EmptyState, PageHeader, SectionCard, StatCard } from "@/components/ui/page";
 import { ReviewForm } from "./review-form";
@@ -8,7 +8,7 @@ import { ReviewForm } from "./review-form";
 export const metadata = { title: "Verifikasi Register" };
 
 export default async function VerifikasiPage() {
-  const { supabase, profile } = await requireStaff();
+  const { supabase, profile } = await requireVerifier();
 
   const [{ data: subs }, { data: kegiatan }] = await Promise.all([
     supabase.from("register_submissions").select("*").order("created_at", { ascending: false }),

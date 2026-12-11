@@ -67,7 +67,7 @@ export default async function NilaiPage({
       <PageHeader
         eyebrow="Penilaian"
         title="Rekap KAP & Nilai Akhir"
-        description={`Nilai Akhir = ${SCORE_WEIGHTS.knowledge * 100}% Pengetahuan + ${SCORE_WEIGHTS.attitude * 100}% Sikap + ${SCORE_WEIGHTS.knowledge * 100}% Keterampilan, dibandingkan dengan Standar Minimum Kelulusan (SMK).`}
+        description={`Nilai Akhir = ${SCORE_WEIGHTS.knowledge * 100}% Pengetahuan + ${SCORE_WEIGHTS.attitude * 100}% Sikap + ${SCORE_WEIGHTS.skill * 100}% Keterampilan, dibandingkan dengan Standar Minimum Kelulusan (SMK).`}
       >
         {aktif && (
           <>
@@ -94,7 +94,7 @@ export default async function NilaiPage({
         <button type="submit" className="btn-secondary">
           Tampilkan
         </button>
-        <Link href="/nilai/unduh" className="btn-ghost text-xs">
+        <Link href={aktif ? `/nilai/unduh?kegiatan=${aktif}` : "/nilai"} className="btn-ghost text-xs">
           <Download className="h-4 w-4" /> Tabulasi (CSV)
         </Link>
       </form>

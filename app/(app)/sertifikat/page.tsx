@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Award, BadgeCheck, FileCheck2, Printer, Send } from "lucide-react";
-import { requireStaff } from "@/lib/auth";
+import { isAdminRole, requireVerifier } from "@/lib/auth";
 import { formatDate, formatNumber } from "@/lib/utils";
 import { EmptyState, PageHeader, SectionCard, StatCard } from "@/components/ui/page";
 import { IssueButton, SubmitRegisterForm } from "./sertifikat-tools";
@@ -21,7 +21,7 @@ export default async function SertifikatPage({
   searchParams: Promise<{ kegiatan?: string }>;
 }) {
   const { kegiatan: selected } = await searchParams;
-  const { supabase } = await requireStaff();
+  const { supabase, profile } = await requireVerifier();
 
   const { data: kegiatan } = await supabase
     .from("kegiatan")
@@ -40,7 +40,6 @@ export default async function SertifikatPage({
   ]);
 
   const certRows = certs ?? [];
-  const scoreMap = new Map((scores ?? []).map((s) => [s.registration_id, s]));
   const certMap = new Map(certRows.map((c) => [c.registration_id, c]));
   const passed = (scores ?? []).filter((s) => s.is_passed);
 
@@ -54,7 +53,9 @@ export default async function SertifikatPage({
         title="Sertifikat & Register"
         description="Terbitkan sertifikat, susun nomor register, dan ajukan ke PMI Provinsi Banten lalu Badiklat PMI Pusat."
       >
-        {aktif && <IssueButton kegiatanId={aktif} disabled={missingDocs > 0} />}
+        {aktif && isAdminRole(profile.role) && (
+          <IssueButton kegiatanId={aktif} disabled={missingDocs > 0} />
+        )}
       </PageHeader>
 
       <form className="flex flex-wrap items-end gap-3 rounded-xl border border-ink-200 bg-white p-4">
@@ -114,7 +115,11 @@ export default async function SertifikatPage({
         </SectionCard>
 
         <SectionCard title="Ajukan register" description="Pastikan dokumen lengkap">
-          {aktif ? (
+          {!isAdminRole(profile.role) ? (
+            <p className="text-sm text-ink-500">
+              Pengajuan register dilakukan oleh administrator PMI Kota Cilegon.
+            </p>
+          ) : aktif ? (
             <SubmitRegisterForm kegiatanId={aktif} missingDocs={missingDocs} />
           ) : (
             <p className="text-sm text-ink-500">Pilih kegiatan terlebih dahulu.</p>

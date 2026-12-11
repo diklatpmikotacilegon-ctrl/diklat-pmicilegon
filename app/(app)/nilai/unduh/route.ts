@@ -12,7 +12,23 @@ export async function GET(request: Request) {
   const { supabase } = await requireStaff();
   const id = new URL(request.url).searchParams.get("kegiatan");
 
-  const { data } = await supabase.from("v_final_scores").select("*").eq("kegiatan_id", id ?? "");
+  // Tanpa parameter kegiatan, kueri akan memakai string kosong dan menghasilkan
+  // CSV kosong tanpa pesan apa pun. Tolak dengan jelas.
+  if (!id) {
+    return new Response("Parameter kegiatan wajib diisi.", {
+      status: 400,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
+
+  const { data, error } = await supabase.from("v_final_scores").select("*").eq("kegiatan_id", id);
+
+  if (error) {
+    return new Response(`Gagal memuat nilai: ${error.message}`, {
+      status: 500,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
 
   const rows = (data ?? []).sort((a, b) => (b.final_score ?? 0) - (a.final_score ?? 0));
   const header = [
@@ -35,7 +51,8 @@ export async function GET(request: Request) {
   return new Response("\uFEFF" + lines.join("\r\n"), {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="tabulasi-nilai-${id?.slice(0, 8) ?? "diklat"}.csv"`,
+      "Content-Disposition": `attachment; filename="tabulasi-nilai-${id.slice(0, 8)}.csv"`,
+      "Cache-Control": "no-store",
     },
   });
 }

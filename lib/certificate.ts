@@ -15,7 +15,19 @@ export type PublicCertificate = {
   training_name: string | null;
 };
 
-/** Panggil RPC verify_certificate (hanya menampilkan data aman untuk publik). */
+export type CertificateLookup =
+  | { status: "found"; certificate: PublicCertificate }
+  | { status: "not_found" }
+  | { status: "error"; message: string };
+
+/**
+ * Panggil RPC verify_certificate (hanya menampilkan data aman untuk publik).
+ *
+ * Kegagalan basis data dibedakan dari PIN yang memang tidak terdaftar. Dulu
+ * keduanya dianggap null, sehingga gangguan koneksi dilaporkan sebagai
+ * "sertifikat tidak ditemukan" — menyesatkan petugas yang sedang melayani
+ * verifikasi di lapangan.
+ */
 export async function fetchCertificate(
   supabase: {
     rpc: (
@@ -24,8 +36,9 @@ export async function fetchCertificate(
     ) => PromiseLike<{ data: Json | null; error: { message: string } | null }>;
   },
   pin: string
-): Promise<PublicCertificate | null> {
+): Promise<CertificateLookup> {
   const { data, error } = await supabase.rpc("verify_certificate", { p_pin: pin.trim() });
-  if (error || !data) return null;
-  return data as unknown as PublicCertificate;
+  if (error) return { status: "error", message: error.message };
+  if (!data) return { status: "not_found" };
+  return { status: "found", certificate: data as unknown as PublicCertificate };
 }

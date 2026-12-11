@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Check, MoreHorizontal } from "lucide-react";
+import { Check } from "lucide-react";
 import { setComplianceStatus } from "@/app/actions/diklat";
 
 const NEXT: Record<string, { to: "uploaded" | "verified"; label: string }> = {
@@ -20,7 +20,7 @@ export function DocStatusButton({
   status: string;
 }) {
   const [pending, start] = useTransition();
-  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const next = NEXT[status];
 
   if (!next) return null;
@@ -30,12 +30,18 @@ export function DocStatusButton({
       <button
         disabled={pending}
         onClick={() => {
+          setError(null);
           const fd = new FormData();
           fd.set("kegiatan_id", kegiatanId);
           fd.set("checklist_code", code);
           fd.set("status", next.to);
           start(async () => {
-            await setComplianceStatus(null, fd);
+            try {
+              const res = await setComplianceStatus(null, fd);
+              if (res && res.ok === false) setError(res.message ?? "Gagal memperbarui status.");
+            } catch {
+              setError("Gagal memperbarui status.");
+            }
           });
         }}
         className="btn-ghost !px-2 !py-1 text-xs"
@@ -43,6 +49,11 @@ export function DocStatusButton({
       >
         <Check className="h-3.5 w-3.5" />
       </button>
+      {error && (
+        <p role="alert" className="absolute right-0 top-full mt-1 w-40 text-right text-[10px] leading-tight text-red-600">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

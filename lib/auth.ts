@@ -8,6 +8,17 @@ export type Session = {
   profile: Profile;
 };
 
+/**
+ * Peran "staf" harus sama persis dengan fungsi `public.is_staff()` di
+ * PostgreSQL. Bila keduanya berbeda, RLS mengizinkan akses tetapi aplikasi
+ * menolaknya (atau sebaliknya) — persis bug yang dulu membuat verifikator
+ * provinsi/pusat tidak bisa membuka halaman verifikasi.
+ */
+const STAFF_ROLES: UserRole[] = ["super_admin", "admin", "provinsi", "pusat", "pelatih"];
+const ADMIN_ROLES: UserRole[] = ["super_admin", "admin"];
+/** Peran yang bertugas memverifikasi register sertifikat. */
+const VERIFIER_ROLES: UserRole[] = ["super_admin", "admin", "provinsi", "pusat"];
+
 /** Ambil sesi + profil; redirect ke /login bila belum masuk. */
 export async function getSession(): Promise<Session> {
   const supabase = await createClient();
@@ -41,11 +52,15 @@ export async function getSession(): Promise<Session> {
 }
 
 export function isStaffRole(role: UserRole) {
-  return role === "super_admin" || role === "admin" || role === "pelatih";
+  return STAFF_ROLES.includes(role);
 }
 
 export function isAdminRole(role: UserRole) {
-  return role === "super_admin" || role === "admin";
+  return ADMIN_ROLES.includes(role);
+}
+
+export function isVerifierRole(role: UserRole) {
+  return VERIFIER_ROLES.includes(role);
 }
 
 export async function requireStaff() {
@@ -57,5 +72,11 @@ export async function requireStaff() {
 export async function requireAdmin() {
   const s = await getSession();
   if (!isAdminRole(s.profile.role)) redirect("/dashboard");
+  return s;
+}
+
+export async function requireVerifier() {
+  const s = await getSession();
+  if (!isVerifierRole(s.profile.role)) redirect("/dashboard");
   return s;
 }

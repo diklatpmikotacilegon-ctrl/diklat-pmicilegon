@@ -45,21 +45,30 @@ export function DocUpload({
     fd.set("file", file);
 
     start(async () => {
-      const res = await uploadComplianceFile(null, fd);
-      setMsg({ ok: Boolean(res?.ok), text: res?.message ?? "" });
-      if (inputRef.current) inputRef.current.value = "";
-      router.refresh();
+      try {
+        const res = await uploadComplianceFile(null, fd);
+        setMsg({ ok: Boolean(res?.ok), text: res?.message ?? "" });
+        if (res?.ok) router.refresh();
+      } catch {
+        setMsg({ ok: false, text: "Unggahan gagal. Periksa koneksi lalu coba lagi." });
+      } finally {
+        if (inputRef.current) inputRef.current.value = "";
+      }
     });
   }
 
   function download() {
     start(async () => {
-      const res = await getDocumentDownloadUrl(kegiatanId, code);
-      if (res.ok && res.url) {
-        window.open(res.url, "_blank", "noopener,noreferrer");
-        setMsg(null);
-      } else {
-        setMsg({ ok: false, text: res.message ?? "Gagal membuka berkas." });
+      try {
+        const res = await getDocumentDownloadUrl(kegiatanId, code);
+        if (res.ok && res.url) {
+          window.open(res.url, "_blank", "noopener,noreferrer");
+          setMsg(null);
+        } else {
+          setMsg({ ok: false, text: res.message ?? "Gagal membuka berkas." });
+        }
+      } catch {
+        setMsg({ ok: false, text: "Gagal membuka berkas. Coba lagi." });
       }
     });
   }
@@ -70,9 +79,13 @@ export function DocUpload({
     fd.set("kegiatan_id", kegiatanId);
     fd.set("checklist_code", code);
     start(async () => {
-      const res = await deleteComplianceFile(null, fd);
-      setMsg({ ok: Boolean(res?.ok), text: res?.message ?? "" });
-      router.refresh();
+      try {
+        const res = await deleteComplianceFile(null, fd);
+        setMsg({ ok: Boolean(res?.ok), text: res?.message ?? "" });
+        if (res?.ok) router.refresh();
+      } catch {
+        setMsg({ ok: false, text: "Gagal menghapus berkas. Coba lagi." });
+      }
     });
   }
 

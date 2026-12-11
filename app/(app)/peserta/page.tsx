@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { Search, UserCheck, UserX, Users, Clock } from "lucide-react";
 import { requireStaff } from "@/lib/auth";
-import { REGISTRATION_STATUS } from "@/lib/constants";
+import { registrationStatus } from "@/lib/constants";
 import { formatDateShort, initials } from "@/lib/utils";
 import { EmptyState, PageHeader, SectionCard, StatCard } from "@/components/ui/page";
 import { Tabs } from "@/components/ui/tabs";
 import { StatusSelect } from "./status-select";
+import { SelectionDialog } from "./selection-dialog";
 
 export const metadata = { title: "Peserta & Seleksi" };
 
@@ -20,7 +21,7 @@ export default async function PesertaPage({
   const [{ data: regs }, { data: kegiatan }, { data: selections }] = await Promise.all([
     supabase.from("registrations").select("*").order("created_at", { ascending: false }),
     supabase.from("kegiatan").select("id, name, batch"),
-    supabase.from("selection_assessments").select("registration_id, final_status, interview_score"),
+    supabase.from("selection_assessments").select("*"),
   ]);
 
   const list = regs ?? [];
@@ -101,7 +102,7 @@ export default async function PesertaPage({
                 {filtered.map((r) => {
                   const k = kegiatanMap.get(r.kegiatan_id);
                   const sel = selMap.get(r.id);
-                  const rs = REGISTRATION_STATUS[r.status];
+                  const rs = registrationStatus(r.status);
                   return (
                     <tr key={r.id} className="hover:bg-ink-50/60">
                       <td className="td">
@@ -154,7 +155,14 @@ export default async function PesertaPage({
                         )}
                       </td>
                       <td className="td">
-                        <StatusSelect id={r.id} status={r.status} />
+                        <div className="flex items-start gap-1">
+                          <StatusSelect id={r.id} status={r.status} />
+                          <SelectionDialog
+                            registrationId={r.id}
+                            nama={r.full_name}
+                            selection={sel ?? null}
+                          />
+                        </div>
                       </td>
                     </tr>
                   );

@@ -74,6 +74,30 @@ export const KEGIATAN_STATUS: Record<
   },
 };
 
+const STATUS_FALLBACK = {
+  label: "Tidak dikenal",
+  badge: "bg-ink-100 text-ink-600",
+  description: "Status tidak dikenali sistem",
+};
+
+/**
+ * Pembacaan status yang aman. Baris basis data bisa saja berisi status yang
+ * belum dikenal (mis. hasil impor manual), dan `KEGIATAN_STATUS[status]` akan
+ * mengembalikan undefined sehingga render `st.badge` melempar galat.
+ */
+export function kegiatanStatus(status: string | null | undefined) {
+  if (!status) return STATUS_FALLBACK;
+  return KEGIATAN_STATUS[status as KegiatanStatus] ?? STATUS_FALLBACK;
+}
+
+export function registrationStatus(status: string | null | undefined) {
+  if (!status) return { label: "Tidak dikenal", badge: "bg-ink-100 text-ink-600" };
+  return REGISTRATION_STATUS[status as RegistrationStatus] ?? {
+    label: "Tidak dikenal",
+    badge: "bg-ink-100 text-ink-600",
+  };
+}
+
 export const REGISTRATION_STATUS: Record<
   RegistrationStatus,
   { label: string; badge: string }

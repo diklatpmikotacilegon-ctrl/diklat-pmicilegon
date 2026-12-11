@@ -91,20 +91,25 @@ Ringkasan evaluasi tetap ada.
 4. **Penting untuk Vercel:** `public/` ikut ter-deploy, tapi pastikan file
    dibaca lewat `process.cwd()` dan bukan path relatif terhadap modul.
 
-## 7. Celah yang ditemukan saat pengujian
+## 7. Celah yang ditemukan saat pengujian — **sudah ditutup**
 
-| # | Temuan | Dampak | Saran |
-|---|---|---|---|
-| 1 | `approved_by` tidak pernah terisi | Nama "Mengetahui" di lembar pengesahan tetap titik-titik | Tambah alur persetujuan (tombol Setujui) yang mengisi `approved_by` |
-| 2 | Belum ada fungsi ubah/hapus laporan | Typo tidak bisa diperbaiki dari UI | Tambah `updateReport`/`deleteReport` |
-| 3 | `reports.status` tidak bisa diubah ke `submitted`/`approved` dari UI | Alur persetujuan laporan belum jalan | Tambah tombol Ajukan/Setujui |
-| 4 | Form "Buat laporan" selalu memakai kegiatan pertama di halaman | Untuk kegiatan lain, buka `/laporan?kegiatan=<id>` | Tambah pemilih kegiatan di dalam form |
+| # | Temuan | Status |
+|---|---|---|
+| 1 | `approved_by` tidak pernah terisi | **Selesai** — aksi `approveReport` mengisi `approved_by` saat laporan disahkan admin. |
+| 2 | Belum ada fungsi ubah/hapus laporan | **Selesai** — `saveReport` menerima `id` (mode sunting) dan `deleteReport` menghapus draft. |
+| 3 | `reports.status` tidak bisa berubah dari UI | **Selesai** — tombol Ajukan (`submitReport`) → Sahkan (`approveReport`), dengan audit log + notifikasi. |
+| 4 | Form laporan selalu memakai kegiatan pertama | **Selesai** — ada pemilih kegiatan di dalam form. |
 
-**Catatan:** `prepared_by` sudah diisi otomatis oleh `saveReport`
-(`app/actions/diklat.ts:456`), jadi nama penyusun muncul benar.
+**Aturan yang kini dijaga:**
 
-Semua poin di atas **di luar** cakupan Tahap A yang disetujui. Dicatat agar tidak
-hilang, bukan dikerjakan diam-diam.
+- Hanya **draft** yang bisa disunting atau dihapus. Laporan `submitted`/`approved`
+  dikunci agar jejak persetujuan tetap sah.
+- Pengesahan hanya boleh dilakukan **admin**; pengajuan boleh oleh staf apa pun.
+- Setiap perubahan status menulis `audit_logs` dan mengirim notifikasi ke pihak
+  terkait (pengaju diberi tahu saat laporannya disahkan).
+
+**Catatan:** `prepared_by` sudah diisi otomatis oleh `saveReport`, jadi nama
+penyusun muncul benar di lembar pengesahan.
 
 ## 8. Cara menguji ulang
 

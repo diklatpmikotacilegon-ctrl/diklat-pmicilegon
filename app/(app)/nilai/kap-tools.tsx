@@ -7,7 +7,7 @@ import { ActionForm, SubmitBtn } from "@/components/ui/action-form";
 
 export function ComputeButton({ kegiatanId }: { kegiatanId: string }) {
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   return (
     <div className="flex flex-col items-end gap-1">
@@ -16,17 +16,30 @@ export function ComputeButton({ kegiatanId }: { kegiatanId: string }) {
         disabled={busy}
         onClick={async () => {
           setBusy(true);
+          setMsg(null);
           const fd = new FormData();
           fd.set("kegiatan_id", kegiatanId);
-          const res = await computeScores(null, fd);
-          setMsg(res?.message ?? null);
-          setBusy(false);
+          try {
+            const res = await computeScores(null, fd);
+            setMsg({ ok: Boolean(res?.ok), text: res?.message ?? "Selesai." });
+          } catch {
+            setMsg({ ok: false, text: "Gagal menghitung nilai. Coba lagi." });
+          } finally {
+            setBusy(false);
+          }
         }}
       >
         <Calculator className="h-4 w-4" />
         {busy ? "Menghitung…" : "Hitung nilai akhir"}
       </button>
-      {msg && <p className="text-[11px] text-emerald-700">{msg}</p>}
+      {msg && (
+        <p
+          role={msg.ok ? undefined : "alert"}
+          className={`max-w-xs text-right text-[11px] ${msg.ok ? "text-emerald-700" : "text-red-600"}`}
+        >
+          {msg.text}
+        </p>
+      )}
     </div>
   );
 }

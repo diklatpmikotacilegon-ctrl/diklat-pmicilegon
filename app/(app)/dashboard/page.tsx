@@ -10,7 +10,7 @@ import {
   Users,
 } from "lucide-react";
 import { getSession, isStaffRole } from "@/lib/auth";
-import { KEGIATAN_STATUS, REGISTRATION_STATUS } from "@/lib/constants";
+import { kegiatanStatus } from "@/lib/constants";
 import { formatDate, formatNumber, percent } from "@/lib/utils";
 import { PageHeader, SectionCard, StatCard, ProgressBar, EmptyState } from "@/components/ui/page";
 import { BarChart, Donut } from "@/components/ui/charts";
@@ -135,7 +135,7 @@ export default async function DashboardPage() {
           ) : (
             <ul className="divide-y divide-ink-100">
               {progress.map(({ k, total, pct }) => {
-                const st = KEGIATAN_STATUS[k.status];
+                const st = kegiatanStatus(k.status);
                 return (
                   <li key={k.id} className="px-5 py-4">
                     <div className="flex flex-wrap items-start justify-between gap-2">

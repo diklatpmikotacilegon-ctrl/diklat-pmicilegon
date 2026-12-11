@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { CalendarDays, GraduationCap, MapPin, Plus, Users } from "lucide-react";
+import { CalendarDays, GraduationCap, MapPin, Users } from "lucide-react";
 import { getSession, isAdminRole, isStaffRole } from "@/lib/auth";
-import { KEGIATAN_STATUS } from "@/lib/constants";
+import { kegiatanStatus } from "@/lib/constants";
 import { formatDate, formatNumber, percent } from "@/lib/utils";
 import { EmptyState, PageHeader, ProgressBar, SectionCard, StatCard } from "@/components/ui/page";
 import { Tabs } from "@/components/ui/tabs";
@@ -80,7 +80,7 @@ export default async function KegiatanPage({
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           {filtered.map((k) => {
-            const st = KEGIATAN_STATUS[k.status];
+            const st = kegiatanStatus(k.status);
             const training = trainingMap.get(k.training_id);
             const peserta = (regs ?? []).filter((r) => r.kegiatan_id === k.id);
             const accepted = peserta.filter((r) => r.status === "accepted").length;

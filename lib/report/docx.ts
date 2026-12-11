@@ -5,7 +5,6 @@ import {
   Footer,
   Header,
   HeadingLevel,
-  PageBreak,
   PageNumber,
   Packer,
   Paragraph,
@@ -23,7 +22,6 @@ import {
   REPORT_TYPE_LABEL,
   SECTION_LABEL,
   type ChecklistRow,
-  type ParticipantRow,
   type ReportBundle,
 } from "./data";
 

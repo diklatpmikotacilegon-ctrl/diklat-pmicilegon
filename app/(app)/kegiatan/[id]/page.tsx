@@ -6,14 +6,13 @@ import {
   CalendarDays,
   Clock,
   FileText,
-  GraduationCap,
   MapPin,
   Users,
 } from "lucide-react";
 import { getSession, isStaffRole } from "@/lib/auth";
-import { ATTITUDE_ITEMS, KEGIATAN_STATUS, REGISTRATION_STATUS } from "@/lib/constants";
+import { kegiatanStatus, registrationStatus } from "@/lib/constants";
 import { formatDate, formatNumber, formatRupiah, percent } from "@/lib/utils";
-import { EmptyState, PageHeader, ProgressBar, SectionCard, StatCard } from "@/components/ui/page";
+import { EmptyState, ProgressBar, SectionCard, StatCard } from "@/components/ui/page";
 import { Donut, ScoreScale } from "@/components/ui/charts";
 
 export const metadata = { title: "Detail Kegiatan" };
@@ -61,7 +60,7 @@ export default async function KegiatanDetailPage({
   const avg = finalScores.length
     ? finalScores.reduce((a, s) => a + (s.final_score ?? 0), 0) / finalScores.length
     : 0;
-  const st = KEGIATAN_STATUS[k.status];
+  const st = kegiatanStatus(k.status);
   const trainerMap = new Map((trainers ?? []).map((t) => [t.id, t.full_name]));
   const totalJpl = (sessions ?? []).reduce((a, s) => a + s.jpl, 0);
   const verifiedDocs = (docs ?? []).filter((d) => d.status === "verified").length;
@@ -291,7 +290,7 @@ export default async function KegiatanDetailPage({
               </thead>
               <tbody className="divide-y divide-ink-100">
                 {list.map((r, i) => {
-                  const rs = REGISTRATION_STATUS[r.status];
+                  const rs = registrationStatus(r.status);
                   return (
                     <tr key={r.id}>
                       <td className="td text-ink-400">{i + 1}</td>

@@ -6,6 +6,18 @@ import { createClient } from "@/lib/supabase/server";
 
 export type AuthState = { error?: string; success?: string } | null;
 
+/**
+ * Hanya izinkan jalur internal. `next.startsWith("/")` saja tidak cukup:
+ * "//evil.example" lolos dan diperlakukan peramban sebagai URL absolut,
+ * sehingga penyerang bisa memakai halaman login kita untuk mengalihkan
+ * korban ke situs luar setelah berhasil masuk.
+ */
+function safeNext(raw: string) {
+  if (!raw.startsWith("/")) return "/dashboard";
+  if (raw.startsWith("//") || raw.startsWith("/\\")) return "/dashboard";
+  return raw;
+}
+
 export async function login(_prev: AuthState, formData: FormData): Promise<AuthState> {
   const supabase = await createClient();
   const email = String(formData.get("email") ?? "").trim();
@@ -24,7 +36,7 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
   }
 
   revalidatePath("/", "layout");
-  redirect(next.startsWith("/") ? next : "/dashboard");
+  redirect(safeNext(next));
 }
 
 export async function register(_prev: AuthState, formData: FormData): Promise<AuthState> {

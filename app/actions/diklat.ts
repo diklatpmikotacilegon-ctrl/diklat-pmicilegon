@@ -1,9 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
-import { getSession, isAdminRole, isStaffRole } from "@/lib/auth";
+import { getSession, isAdminRole, isStaffRole, isVerifierRole } from "@/lib/auth";
 import { notify } from "@/lib/notifications";
+import type { RegistrationStatus } from "@/lib/supabase/types";
 
 export type ActionState = { ok?: boolean; message?: string } | null;
 
@@ -19,19 +19,46 @@ async function guardAdmin() {
   return s;
 }
 
+async function guardVerifier() {
+  const s = await getSession();
+  if (!isVerifierRole(s.profile.role)) throw new Error("Tidak berwenang");
+  return s;
+}
+
+// Bertipe RegistrationStatus agar tidak mungkin lagi memuat status yang
+// tidak dikenal basis data (dulu ada key `interview` yang tak pernah valid).
+const STATUS_TEXT: Record<RegistrationStatus, string> = {
+  draft: "masih berupa draft",
+  submitted: "berhasil dikirim dan menunggu verifikasi",
+  verified: "lolos verifikasi administrasi",
+  waitlist: "masuk daftar tunggu",
+  accepted: "DITERIMA sebagai peserta Diklat",
+  rejected: "belum dapat diterima pada kegiatan ini",
+  cancelled: "dibatalkan",
+};
+
 export async function updateRegistrationStatus(
   _prev: ActionState,
   formData: FormData
 ): Promise<ActionState> {
   const { supabase, profile } = await guardStaff();
   const id = String(formData.get("id"));
-  const status = String(formData.get("status"));
+  const rawStatus = String(formData.get("status"));
+
+  // Tolak status di luar daftar sebelum menyentuh basis data agar pesan
+  // kesalahannya jelas, bukan pesan check constraint PostgreSQL.
+  if (!(rawStatus in STATUS_TEXT)) {
+    return { ok: false, message: "Status pendaftaran tidak dikenal." };
+  }
+  const status = rawStatus as RegistrationStatus;
 
   const { data: reg } = await supabase
     .from("registrations")
     .select("profile_id, full_name, status")
     .eq("id", id)
     .maybeSingle();
+
+  if (!reg) return { ok: false, message: "Pendaftar tidak ditemukan." };
 
   const { error } = await supabase
     .from("registrations")
@@ -44,21 +71,12 @@ export async function updateRegistrationStatus(
 
   if (error) return { ok: false, message: error.message };
 
-  const STATUS_TEXT: Record<string, string> = {
-    submitted: "berhasil dikirim dan menunggu verifikasi",
-    verified: "lolos verifikasi administrasi",
-    interview: "dijadwalkan sesi wawancara",
-    accepted: "DITERIMA sebagai peserta Diklat",
-    rejected: "belum dapat diterima pada kegiatan ini",
-    waitlist: "masuk daftar tunggu",
-  };
-
-  if (reg?.profile_id) {
+  if (reg.profile_id) {
     await notify(supabase, {
       recipientId: reg.profile_id,
       kind: status === "accepted" ? "success" : status === "rejected" ? "danger" : "info",
       title: status === "accepted" ? "Selamat, Anda diterima!" : "Status pendaftaran diperbarui",
-      body: `Pendaftaran ${reg.full_name} ${STATUS_TEXT[status] ?? `diubah menjadi ${status}`}.`,
+      body: `Pendaftaran ${reg.full_name} ${STATUS_TEXT[status]}.`,
       href: "/sertifikat-saya",
       entity: "registrations",
       entityId: id,
@@ -78,26 +96,59 @@ export async function updateRegistrationStatus(
   return { ok: true, message: `Status peserta diubah menjadi ${status}.` };
 }
 
+const SELECTION_ENUMS = {
+  health_status: ["sehat", "catatan", "tidak_layak"],
+  physical_status: ["lulus", "tidak_lulus"],
+  admin_status: ["lengkap", "kurang"],
+  final_status: ["lulus", "cadangan", "tidak_lulus"],
+} as const;
+
 export async function saveSelection(
   _prev: ActionState,
   formData: FormData
 ): Promise<ActionState> {
-  const { supabase } = await guardStaff();
-  const registration_id = String(formData.get("registration_id"));
-  const num = (k: string) => {
-    const v = formData.get(k);
-    return v ? Number(v) : null;
+  const { supabase, profile } = await guardStaff();
+  const registration_id = String(formData.get("registration_id") ?? "");
+  if (!registration_id) return { ok: false, message: "Peserta tidak dipilih." };
+
+  const rawScore = formData.get("interview_score");
+  const interviewScore =
+    rawScore === null || String(rawScore).trim() === "" ? null : Number(rawScore);
+
+  if (interviewScore !== null && (Number.isNaN(interviewScore) || interviewScore < 0 || interviewScore > 5)) {
+    return { ok: false, message: "Nilai wawancara harus berada di antara 0 dan 5." };
+  }
+
+  // Kolom bertipe enum: kosongkan bila tidak dipilih, dan tolak nilai asing
+  // sebelum PostgreSQL menolaknya dengan pesan check constraint.
+  const pick = (key: keyof typeof SELECTION_ENUMS) => {
+    const v = String(formData.get(key) ?? "");
+    if (!v) return null;
+    if (!SELECTION_ENUMS[key].includes(v as never)) {
+      return undefined;
+    }
+    return v;
   };
+
+  const health = pick("health_status");
+  const physical = pick("physical_status");
+  const admin = pick("admin_status");
+  const final = pick("final_status");
+
+  if ([health, physical, admin, final].includes(undefined)) {
+    return { ok: false, message: "Pilihan seleksi tidak dikenal." };
+  }
 
   const { error } = await supabase.from("selection_assessments").upsert(
     {
       registration_id,
-      interview_score: num("interview_score"),
-      health_status: (formData.get("health_status") as never) || null,
-      physical_status: (formData.get("physical_status") as never) || null,
-      admin_status: (formData.get("admin_status") as never) || null,
-      final_status: (formData.get("final_status") as never) || null,
-      interview_notes: (formData.get("interview_notes") as string) || null,
+      interview_score: interviewScore,
+      health_status: health as never,
+      physical_status: physical as never,
+      admin_status: admin as never,
+      final_status: final as never,
+      interview_notes: (String(formData.get("interview_notes") ?? "").trim() || null) as never,
+      assessed_by: profile.id,
       assessed_at: new Date().toISOString(),
     },
     { onConflict: "registration_id" }
@@ -113,9 +164,17 @@ export async function saveKap(
   formData: FormData
 ): Promise<ActionState> {
   const { supabase } = await guardStaff();
-  const registration_id = String(formData.get("registration_id"));
-  const kegiatan_id = String(formData.get("kegiatan_id"));
-  const date = String(formData.get("date"));
+  const registration_id = String(formData.get("registration_id") ?? "").trim();
+  const kegiatan_id = String(formData.get("kegiatan_id") ?? "").trim();
+  const date = String(formData.get("date") ?? "").trim();
+
+  if (!registration_id || !kegiatan_id) {
+    return { ok: false, message: "Peserta dan kegiatan wajib dipilih." };
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return { ok: false, message: "Tanggal penilaian belum dipilih." };
+  }
+
   const rows = ["pengetahuan", "sikap", "keterampilan"]
     .map((aspect) => ({ aspect, raw: formData.get(aspect) }))
     .filter((r) => r.raw !== null && r.raw !== "")
@@ -143,7 +202,8 @@ export async function computeScores(
   formData: FormData
 ): Promise<ActionState> {
   const { supabase } = await guardStaff();
-  const kegiatan_id = String(formData.get("kegiatan_id"));
+  const kegiatan_id = String(formData.get("kegiatan_id") ?? "").trim();
+  if (!kegiatan_id) return { ok: false, message: "Pilih kegiatan terlebih dahulu." };
 
   const { data, error } = await supabase.rpc("compute_final_scores", { p_kegiatan_id: kegiatan_id });
   if (error) return { ok: false, message: error.message };
@@ -197,9 +257,16 @@ export async function submitRegister(
   _prev: ActionState,
   formData: FormData
 ): Promise<ActionState> {
-  const { supabase, profile } = await guardStaff();
+  // Pengajuan register ke provinsi/pusat adalah kewenangan administrator
+  // markas, bukan pelatih maupun verifikator.
+  const { supabase, profile } = await guardAdmin();
   const kegiatan_id = String(formData.get("kegiatan_id"));
-  const submitted_to = String(formData.get("submitted_to")) as "provinsi" | "pusat";
+  const submitted_to = String(formData.get("submitted_to"));
+
+  if (!kegiatan_id) return { ok: false, message: "Pilih kegiatan terlebih dahulu." };
+  if (submitted_to !== "provinsi" && submitted_to !== "pusat") {
+    return { ok: false, message: "Tujuan pengajuan tidak dikenal." };
+  }
 
   const { data: docs } = await supabase
     .from("compliance_documents")
@@ -241,14 +308,22 @@ export async function submitRegister(
   return { ok: true, message: "Register berhasil diajukan." };
 }
 
+const REVIEW_STATUS = ["approved", "revision", "rejected"] as const;
+
 export async function reviewSubmission(
   _prev: ActionState,
   formData: FormData
 ): Promise<ActionState> {
-  const { supabase, profile } = await guardStaff();
+  // Hanya verifikator (kota/provinsi/pusat) yang boleh memutuskan register.
+  const { supabase, profile } = await guardVerifier();
   const id = String(formData.get("id"));
-  const status = String(formData.get("status")) as "approved" | "revision" | "rejected";
+  const rawStatus = String(formData.get("status"));
   const review_notes = String(formData.get("review_notes") ?? "");
+
+  if (!REVIEW_STATUS.includes(rawStatus as (typeof REVIEW_STATUS)[number])) {
+    return { ok: false, message: "Keputusan verifikasi tidak dikenal." };
+  }
+  const status = rawStatus as (typeof REVIEW_STATUS)[number];
 
   const { error } = await supabase
     .from("register_submissions")
@@ -296,17 +371,72 @@ export async function issueCertificates(
 
   if (error) return { ok: false, message: error.message };
 
-  const year = new Date().getFullYear();
-  const rows = (passed ?? []).map((p, i) => ({
-    kegiatan_id,
-    registration_id: p.registration_id,
-    cert_number: `SERT/${year}/${String(i + 1).padStart(3, "0")}/PMI-CLG`,
-    issued_date: new Date().toISOString().slice(0, 10),
-    signed_by: "Ketua PMI Kota Cilegon",
-    status: "issued" as const,
-  }));
+  if (!kegiatan_id) return { ok: false, message: "Pilih kegiatan terlebih dahulu." };
 
-  if (!rows.length) return { ok: false, message: "Belum ada peserta lulus." };
+  let list = passed ?? [];
+  if (!list.length) {
+    // Kegiatan contoh memakai `final_assessments` yang dihitung RPC, tetapi
+    // data hasil impor bisa hanya ada di view v_final_scores. Pakai view
+    // sebagai cadangan agar tombol terbit tidak "kosong" tanpa penjelasan.
+    const { data: viewRows } = await supabase
+      .from("v_final_scores")
+      .select("registration_id")
+      .eq("kegiatan_id", kegiatan_id)
+      .eq("is_passed", true);
+    list = viewRows ?? [];
+  }
+
+  if (!list.length) {
+    return {
+      ok: false,
+      message: "Belum ada peserta lulus. Hitung nilai akhir terlebih dahulu di menu Rekap KAP.",
+    };
+  }
+
+  const year = new Date().getFullYear();
+
+  // Nomor sertifikat harus unik lintas kegiatan. Dulu nomor dimulai ulang dari
+  // 001 pada setiap klik, sehingga peserta dari kegiatan berbeda bisa memegang
+  // nomor yang sama. Ambil nomor terakhir yang sudah terpakai, lalu lanjutkan.
+  const { data: existing } = await supabase.from("certificates").select("cert_number");
+  const lastSeq = (existing ?? []).reduce((max, row) => {
+    const match = /^SERT\/\d{4}\/(\d+)\//.exec(row.cert_number ?? "");
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  const nomorUrut = new Map<string, string>();
+  list.forEach((row, i) => {
+    nomorUrut.set(
+      row.registration_id,
+      `SERT/${year}/${String(lastSeq + i + 1).padStart(3, "0")}/PMI-CLG`
+    );
+  });
+
+  // Sertifikat yang sudah issued dengan nomor sah tidak boleh ditimpa nomornya
+  // saat tombol ditekan ulang.
+  const { data: current } = await supabase
+    .from("certificates")
+    .select("registration_id, cert_number, status")
+    .eq("kegiatan_id", kegiatan_id);
+  const bisaDitimpa = new Set(
+    (current ?? [])
+      .filter((c) => !c.cert_number || !["issued", "approved", "registered"].includes(c.status ?? ""))
+      .map((c) => c.registration_id)
+  );
+
+  const rows = list
+    .filter((row) => !current?.some((c) => c.registration_id === row.registration_id) || bisaDitimpa.has(row.registration_id))
+    .map((row) => ({
+      kegiatan_id,
+      registration_id: row.registration_id,
+      cert_number: nomorUrut.get(row.registration_id),
+      issued_date: new Date().toISOString().slice(0, 10),
+      signed_by: "Ketua PMI Kota Cilegon",
+      status: "issued" as const,
+    }));
+
+  if (!rows.length) {
+    return { ok: false, message: "Seluruh peserta lulus sudah memiliki nomor sertifikat." };
+  }
 
   const { error: upErr } = await supabase
     .from("certificates")
@@ -335,9 +465,25 @@ export async function issueCertificates(
     await supabase.from("notifications").insert(notifRows);
   }
 
-  await supabase.from("kegiatan").update({ status: "completed" }).eq("id", kegiatan_id);
+  // Kegiatan baru dianggap selesai bila semua peserta lulus sudah bersertifikat.
+  const { count: lulusCount } = await supabase
+    .from("v_final_scores")
+    .select("registration_id", { count: "exact", head: true })
+    .eq("kegiatan_id", kegiatan_id)
+    .eq("is_passed", true);
+  const { count: bersertifikat } = await supabase
+    .from("certificates")
+    .select("id", { count: "exact", head: true })
+    .eq("kegiatan_id", kegiatan_id)
+    .eq("status", "issued");
+
+  if (lulusCount && bersertifikat && bersertifikat >= lulusCount) {
+    await supabase.from("kegiatan").update({ status: "completed" }).eq("id", kegiatan_id);
+  }
+
   revalidatePath("/sertifikat");
   revalidatePath("/dashboard");
+  revalidatePath("/kegiatan");
   return { ok: true, message: `${rows.length} sertifikat diterbitkan oleh ${profile.full_name}.` };
 }
 
@@ -346,30 +492,59 @@ export async function createKegiatan(
   formData: FormData
 ): Promise<ActionState> {
   const { supabase, profile } = await guardAdmin();
-  const training_id = String(formData.get("training_id"));
+  const training_id = String(formData.get("training_id") ?? "").trim();
   const name = String(formData.get("name") ?? "").trim();
+  const text = (key: string) => String(formData.get(key) ?? "").trim() || null;
+
   if (!name) return { ok: false, message: "Nama kegiatan wajib diisi." };
+  if (!training_id) return { ok: false, message: "Jenis Diklat wajib dipilih." };
+
+  const startDate = text("start_date");
+  const endDate = text("end_date");
+  if (startDate && endDate && endDate < startDate) {
+    return { ok: false, message: "Tanggal selesai tidak boleh sebelum tanggal mulai." };
+  }
+
+  const mode = text("mode") ?? "offline";
+  if (!["offline", "online", "hybrid"].includes(mode)) {
+    return { ok: false, message: "Metode pelaksanaan tidak dikenal." };
+  }
+
+  // `??` tidak menangkap string kosong, sehingga kode kegiatan bisa tersimpan
+  // sebagai "" dan kegiatan berikutnya gagal karena batasan unik. Pakai
+  // trim() lalu bangun fallback dari tanggal agar mudah dibaca.
+  const code =
+    text("code") ??
+    `KEG-${new Date().getFullYear()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+
+  const target = Number(formData.get("target_participants") ?? 30);
+  const budget = Number(formData.get("budget") ?? 0);
 
   const { error } = await supabase.from("kegiatan").insert({
     training_id,
     organization_id: profile.organization_id,
-    unit_id: (formData.get("unit_id") as string) || null,
-    code: String(formData.get("code") ?? `KEG-${Date.now()}`),
+    unit_id: text("unit_id"),
+    code,
     name,
-    batch: (formData.get("batch") as string) || null,
-    start_date: (formData.get("start_date") as string) || null,
-    end_date: (formData.get("end_date") as string) || null,
-    location: (formData.get("location") as string) || null,
-    mode: ((formData.get("mode") as string) || "offline") as never,
+    batch: text("batch"),
+    start_date: startDate,
+    end_date: endDate,
+    location: text("location"),
+    mode: mode as never,
     status: "registration",
-    target_participants: Number(formData.get("target_participants") ?? 30),
-    budget: Number(formData.get("budget") ?? 0),
-    pic_name: (formData.get("pic_name") as string) || null,
-    pic_phone: (formData.get("pic_phone") as string) || null,
+    target_participants: Number.isFinite(target) && target >= 0 ? Math.trunc(target) : 30,
+    budget: Number.isFinite(budget) && budget >= 0 ? budget : 0,
+    pic_name: text("pic_name"),
+    pic_phone: text("pic_phone"),
     created_by: profile.id,
   });
 
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    if (error.code === "23505") {
+      return { ok: false, message: "Kode kegiatan sudah dipakai. Gunakan kode lain." };
+    }
+    return { ok: false, message: error.message };
+  }
   revalidatePath("/kegiatan");
   return { ok: true, message: "Kegiatan baru dibuat." };
 }
@@ -427,31 +602,87 @@ export async function updateProfileRole(
   return { ok: true, message: "Peran pengguna diperbarui." };
 }
 
+const REPORT_TYPES = ["panitia", "pelatih", "notulen"] as const;
+export const REPORT_SECTION_KEYS = [
+  "latar_belakang",
+  "dasar_pelaksanaan",
+  "waktu_tempat",
+  "proses",
+  "evaluasi",
+  "perbaikan",
+  "pengembangan",
+  "rekomendasi",
+  "penutup",
+] as const;
+
+function readReportSections(formData: FormData) {
+  const sections: Record<string, string | null> = {};
+  for (const key of REPORT_SECTION_KEYS) {
+    const raw = formData.get(key);
+    const value = typeof raw === "string" ? raw.trim() : "";
+    sections[key] = value || null;
+  }
+  return sections;
+}
+
+/**
+ * Simpan laporan: membuat draft baru bila `id` kosong, atau memperbarui draft
+ * yang sudah ada. Laporan yang sudah diajukan/disahkan tidak boleh ditimpa
+ * agar jejak persetujuan tetap sah.
+ */
 export async function saveReport(
   _prev: ActionState,
   formData: FormData
 ): Promise<ActionState> {
   const { supabase, profile } = await guardStaff();
-  const kegiatan_id = String(formData.get("kegiatan_id"));
-  const type = String(formData.get("type")) as never;
+  const id = String(formData.get("id") ?? "");
+  const kegiatan_id = String(formData.get("kegiatan_id") ?? "");
+  const type = String(formData.get("type") ?? "");
 
-  const sections = {
-    latar_belakang: formData.get("latar_belakang"),
-    dasar_pelaksanaan: formData.get("dasar_pelaksanaan"),
-    waktu_tempat: formData.get("waktu_tempat"),
-    proses: formData.get("proses"),
-    evaluasi: formData.get("evaluasi"),
-    perbaikan: formData.get("perbaikan"),
-    pengembangan: formData.get("pengembangan"),
-    rekomendasi: formData.get("rekomendasi"),
-    penutup: formData.get("penutup"),
+  if (!kegiatan_id) return { ok: false, message: "Pilih kegiatan terlebih dahulu." };
+  if (!REPORT_TYPES.includes(type as (typeof REPORT_TYPES)[number])) {
+    return { ok: false, message: "Jenis laporan tidak dikenal." };
+  }
+
+  const payload = {
+    kegiatan_id,
+    type: type as "panitia" | "pelatih" | "notulen",
+    title: (String(formData.get("title") ?? "").trim() || "Laporan Diklat").slice(0, 180),
+    sections: readReportSections(formData) as never,
   };
 
+  if (id) {
+    const { data: existing } = await supabase
+      .from("reports")
+      .select("id, status")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (!existing) return { ok: false, message: "Laporan tidak ditemukan." };
+    if (existing.status !== "draft") {
+      return {
+        ok: false,
+        message: "Laporan yang sudah diajukan atau disahkan tidak dapat diubah.",
+      };
+    }
+
+    const { error } = await supabase.from("reports").update(payload).eq("id", id);
+    if (error) return { ok: false, message: error.message };
+
+    await supabase.from("audit_logs").insert({
+      actor: profile.id,
+      action: "report.update",
+      entity: "reports",
+      entity_id: id,
+      detail: { type },
+    });
+
+    revalidatePath("/laporan");
+    return { ok: true, message: "Draft laporan diperbarui." };
+  }
+
   const { error } = await supabase.from("reports").insert({
-    kegiatan_id,
-    type,
-    title: (formData.get("title") as string) || "Laporan Diklat",
-    sections: sections as never,
+    ...payload,
     status: "draft",
     prepared_by: profile.id,
   });
@@ -459,4 +690,147 @@ export async function saveReport(
   if (error) return { ok: false, message: error.message };
   revalidatePath("/laporan");
   return { ok: true, message: "Draft laporan tersimpan." };
+}
+
+/** Ajukan draft laporan untuk disahkan pimpinan. */
+export async function submitReport(
+  _prev: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  const { supabase, profile } = await guardStaff();
+  const id = String(formData.get("id") ?? "");
+  if (!id) return { ok: false, message: "Laporan tidak ditemukan." };
+
+  const { data: report } = await supabase
+    .from("reports")
+    .select("id, status, title")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (!report) return { ok: false, message: "Laporan tidak ditemukan." };
+  if (report.status !== "draft") {
+    return { ok: false, message: "Hanya draft yang dapat diajukan." };
+  }
+
+  const { error } = await supabase
+    .from("reports")
+    .update({ status: "submitted" })
+    .eq("id", id)
+    .eq("status", "draft");
+
+  if (error) return { ok: false, message: error.message };
+
+  await supabase.from("audit_logs").insert({
+    actor: profile.id,
+    action: "report.submit",
+    entity: "reports",
+    entity_id: id,
+    detail: { title: report.title },
+  });
+
+  await notify(supabase, {
+    roleAudience: "admin",
+    kind: "info",
+    title: "Laporan menunggu pengesahan",
+    body: `${profile.full_name} mengajukan "${report.title ?? "Laporan Diklat"}" untuk disahkan.`,
+    href: "/laporan",
+    entity: "reports",
+    entityId: id,
+  });
+
+  revalidatePath("/laporan");
+  return { ok: true, message: "Laporan diajukan untuk disahkan." };
+}
+
+/** Sahkan laporan yang sudah diajukan; hanya admin yang berwenang. */
+export async function approveReport(
+  _prev: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  const { supabase, profile } = await guardAdmin();
+  const id = String(formData.get("id") ?? "");
+  if (!id) return { ok: false, message: "Laporan tidak ditemukan." };
+
+  const { data: report } = await supabase
+    .from("reports")
+    .select("id, status, title, prepared_by")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (!report) return { ok: false, message: "Laporan tidak ditemukan." };
+  if (report.status !== "submitted") {
+    return { ok: false, message: "Hanya laporan yang sudah diajukan dapat disahkan." };
+  }
+
+  const { error } = await supabase
+    .from("reports")
+    .update({
+      status: "approved",
+      approved_by: profile.id,
+    })
+    .eq("id", id)
+    .eq("status", "submitted");
+
+  if (error) return { ok: false, message: error.message };
+
+  await supabase.from("audit_logs").insert({
+    actor: profile.id,
+    action: "report.approve",
+    entity: "reports",
+    entity_id: id,
+    detail: { title: report.title },
+  });
+
+  if (report.prepared_by) {
+    await notify(supabase, {
+      recipientId: report.prepared_by,
+      kind: "success",
+      title: "Laporan disahkan",
+      body: `"${report.title ?? "Laporan Diklat"}" telah disahkan oleh ${profile.full_name}.`,
+      href: "/laporan",
+      entity: "reports",
+      entityId: id,
+    });
+  }
+
+  revalidatePath("/laporan");
+  return { ok: true, message: "Laporan disahkan dan siap diunduh sebagai Word." };
+}
+
+/** Hapus laporan; hanya draft yang boleh dihapus. */
+export async function deleteReport(
+  _prev: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  const { supabase, profile } = await guardStaff();
+  const id = String(formData.get("id") ?? "");
+  if (!id) return { ok: false, message: "Laporan tidak ditemukan." };
+
+  const { data: report } = await supabase
+    .from("reports")
+    .select("id, status, title")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (!report) return { ok: false, message: "Laporan tidak ditemukan." };
+  if (report.status !== "draft") {
+    return {
+      ok: false,
+      message: "Hanya draft yang dapat dihapus. Laporan yang sudah diajukan tetap diarsipkan.",
+    };
+  }
+
+  const { error } = await supabase.from("reports").delete().eq("id", id);
+  if (error) return { ok: false, message: error.message };
+
+  await supabase.from("audit_logs").insert({
+    actor: profile.id,
+    action: "report.delete",
+    entity: "reports",
+    entity_id: id,
+    detail: { title: report.title },
+  });
+
+  revalidatePath("/laporan");
+  return { ok: true, message: "Draft laporan dihapus." };
 }

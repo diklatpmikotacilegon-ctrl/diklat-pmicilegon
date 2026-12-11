@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Award, BookOpen, CalendarCheck, GraduationCap, TrendingUp } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { KEGIATAN_STATUS } from "@/lib/constants";
+import { kegiatanStatus } from "@/lib/constants";
 import { formatDate, formatNumber, gradeOf } from "@/lib/utils";
 import { EmptyState, PageHeader, ProgressBar, SectionCard, StatCard } from "@/components/ui/page";
 
@@ -83,7 +83,7 @@ export async function PesertaDashboard({
           <ul className="divide-y divide-ink-100">
             {(regs ?? []).map((r) => {
               const k = (r as unknown as { kegiatan: { name: string; status: string; start_date: string; id: string; location: string | null } | null }).kegiatan;
-              const st = k ? KEGIATAN_STATUS[k.status as keyof typeof KEGIATAN_STATUS] : null;
+              const st = k ? kegiatanStatus(k.status) : null;
               const score = scoreMap.get(r.id);
               const cert = certMap.get(r.id);
               return (
