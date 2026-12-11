@@ -56,6 +56,15 @@ export async function GET(request: Request) {
       // Cari konteks di sekitar kemunculan teks 404 untuk tahu bagian mana yang merendernya.
       const idx = body.search(/GALAT 404|Halaman tidak ditemukan/);
       const sekitar404 = idx >= 0 ? body.slice(Math.max(0, idx - 700), idx + 300).replace(/\s+/g, " ") : null;
+      // Cari penanda diagnostik Next yang menandai segmen mana yang error.
+      const segmen404: Record<string, string | null> = {};
+      for (const kunci of ["_not-found", "not-found", "NEXT_HTTP_ERROR_FALLBACK", "notFound", "404"]) {
+        const i = body.indexOf(kunci);
+        segmen404[kunci] = i >= 0 ? body.slice(Math.max(0, i - 260), i + 160).replace(/\s+/g, " ") : null;
+      }
+      // Ambil kemunculan PERTAMA teks 404 beserta jejak yang mengarah ke sana.
+      const pertama = body.indexOf("GALAT 404");
+      const jejakAtas = pertama >= 0 ? body.slice(Math.max(0, pertama - 3000), pertama - 1500).replace(/\s+/g, " ") : null;
       const sebelumDasbor = body.search(/Selamat datang|Dasbor/);
       const sekitarDasbor = sebelumDasbor >= 0 ? body.slice(Math.max(0, sebelumDasbor - 300), sebelumDasbor + 200).replace(/\s+/g, " ") : null;
       results[path] = {
@@ -67,6 +76,8 @@ export async function GET(request: Request) {
         posisiDasbor: sebelumDasbor,
         panjangHtml: body.length,
         sekitar404,
+        segmen404,
+        jejakAtas,
         sekitarDasbor,
       };
     } catch (e) {
