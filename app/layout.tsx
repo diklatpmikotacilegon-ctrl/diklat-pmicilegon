@@ -8,6 +8,16 @@ export const metadata: Metadata = {
   },
   description:
     "Sistem Manajemen Pendidikan dan Pelatihan (Diklat) Palang Merah Indonesia Kota Cilegon. Kelola pendaftaran, seleksi, penilaian KAP, sertifikasi, dan pelaporan dalam satu platform.",
+  icons: {
+    icon: [{ url: "/brand/pmi-logo.png", type: "image/png" }],
+    apple: [{ url: "/brand/pmi-logo.png" }],
+  },
+  openGraph: {
+    title: "SIMDIKLAT — PMI Kota Cilegon",
+    description:
+      "Sistem Manajemen Pendidikan dan Pelatihan Palang Merah Indonesia Kota Cilegon.",
+    images: ["/brand/pmi-logo.png"],
+  },
 };
 
 export const viewport: Viewport = {

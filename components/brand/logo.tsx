@@ -1,24 +1,28 @@
+import Image from "next/image";
 import { cn } from "@/lib/utils";
 
+/**
+ * Logo resmi PMI Kota Cilegon.
+ *
+ * Berkas sumber: Google Drive id `1J5-rHardiXeC7n3Mt6u5VO9-B-9tRdHz`
+ * (PMIlogo.png). Sudah dipangkas dari kanvas lebar menjadi persegi dan
+ * disimpan di `public/brand/pmi-logo.png` agar tidak bergantung pada izin
+ * Drive saat runtime.
+ */
 export function Logo({ className, size = 36 }: { className?: string; size?: number }) {
   return (
     <span
-      className={cn(
-        "inline-grid shrink-0 place-items-center rounded-lg bg-pmi-600 text-white shadow-sm",
-        className
-      )}
+      className={cn("inline-grid shrink-0 place-items-center overflow-hidden rounded-lg bg-white shadow-sm ring-1 ring-ink-150", className)}
       style={{ width: size, height: size }}
-      aria-hidden
     >
-      <svg
-        viewBox="0 0 24 24"
-        width={size * 0.62}
-        height={size * 0.62}
-        fill="currentColor"
-        aria-hidden
-      >
-        <path d="M9.5 2h5v7.5H22v5h-7.5V22h-5v-7.5H2v-5h7.5z" />
-      </svg>
+      <Image
+        src="/brand/pmi-logo.png"
+        alt="Logo PMI"
+        width={size}
+        height={size}
+        className="h-full w-full object-contain p-[6%]"
+        priority
+      />
     </span>
   );
 }

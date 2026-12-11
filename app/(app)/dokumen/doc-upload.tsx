@@ -3,11 +3,16 @@
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Download, Loader2, Trash2, Upload } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 import {
   deleteComplianceFile,
+  finalizeComplianceUpload,
   getDocumentDownloadUrl,
-  uploadComplianceFile,
+  prepareComplianceUpload,
 } from "@/app/actions/dokumen";
+
+const BUCKET = "dokumen-register";
+const MAX_BYTES = 20 * 1024 * 1024;
 
 type DocMeta = {
   file_name: string | null;
@@ -39,18 +44,58 @@ export function DocUpload({
   const hasFile = Boolean(doc?.file_name) && doc?.status !== "missing";
 
   function submit(file: File) {
-    const fd = new FormData();
-    fd.set("kegiatan_id", kegiatanId);
-    fd.set("checklist_code", code);
-    fd.set("file", file);
+    // Tolak lebih awal dengan pesan jelas, bukan menunggu server menolak.
+    if (file.size > MAX_BYTES) {
+      setMsg({ ok: false, text: `Ukuran ${humanSize(file.size)} melebihi batas 20 MB.` });
+      if (inputRef.current) inputRef.current.value = "";
+      return;
+    }
 
     start(async () => {
       try {
-        const res = await uploadComplianceFile(null, fd);
+        // 1) Minta izin + path tujuan. Server memvalidasi peran, jenis, ukuran.
+        const prep = await prepareComplianceUpload({
+          kegiatanId,
+          code,
+          fileName: file.name,
+          fileSize: file.size,
+          fileType: file.type,
+        });
+        if (!prep.ok) {
+          setMsg({ ok: false, text: prep.message });
+          return;
+        }
+
+        // 2) Unggah berkas langsung ke Storage (bukan lewat Server Action),
+        //    sehingga batas ukuran hanya ditentukan bucket.
+        const supabase = createClient();
+        const { error: upErr } = await supabase.storage
+          .from(BUCKET)
+          .uploadToSignedUrl(prep.path, prep.token, file, {
+            contentType: file.type || "application/octet-stream",
+          });
+
+        if (upErr) {
+          setMsg({ ok: false, text: `Gagal mengunggah: ${upErr.message}` });
+          return;
+        }
+
+        // 3) Catat ke tabel dokumen.
+        const res = await finalizeComplianceUpload({
+          kegiatanId,
+          code,
+          path: prep.path,
+          fileName: file.name,
+          fileSize: file.size,
+          fileType: file.type,
+        });
         setMsg({ ok: Boolean(res?.ok), text: res?.message ?? "" });
         if (res?.ok) router.refresh();
-      } catch {
-        setMsg({ ok: false, text: "Unggahan gagal. Periksa koneksi lalu coba lagi." });
+      } catch (e) {
+        setMsg({
+          ok: false,
+          text: `Unggahan gagal: ${e instanceof Error ? e.message : "kesalahan tak terduga"}`,
+        });
       } finally {
         if (inputRef.current) inputRef.current.value = "";
       }

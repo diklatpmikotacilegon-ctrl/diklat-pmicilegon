@@ -323,3 +323,20 @@ sertifikatnya tidak muncul di "Sertifikat Saya". Ini data contoh, bukan
 cacat logika: pendaftaran nyata lewat `/daftar` membuat profil dengan id
 yang sama dengan `auth.uid()`. Perbaikan opsional: isi `profile_id` pada
 data demo, atau tautkan 15 registrasi itu ke profil peserta demo.
+
+---
+
+## Sesi lanjutan: unggah, peserta, dan penilaian (12 Desember 2026)
+
+| # | Tingkat | Temuan | Perbaikan |
+|---|---|---|---|
+| 15 | Kritis | Semua unggahan gagal tanpa pesan | Batas body Server Action 1 MB dinaikkan ke 21 MB (`next.config.ts`) dan alur diganti menjadi unggah langsung ke Storage lewat *signed URL* (`prepareComplianceUpload` + `finalizeComplianceUpload`). Berkas 20 MB tidak lagi melewati Server Action.
+| 16 | Tinggi | Peserta hanya bisa ditambah lewat form pendaftaran publik | `PesertaManager` di `/kegiatan/[id]`: tambah/ubah/hapus per baris, khusus Super Admin & Admin Markas (`requireAdmin`).
+| 17 | Kritis | Template penilaian belum bisa diisi di sistem | Halaman `/penilaian` (staf) dengan form KAP, pre/post test, tes harian, simulasi, sikap, dan evaluasi akhir; tabel riwayat + hapus.
+| 18 | Kritis | Penginput nilai harus punya akun | Tugas ber-token: `/penilaian` membuat tautan sekali-tampil, `/input-nilai/[token]` dibuka tanpa login. Token disimpan sebagai SHA-256; RPC `task_write_scores` memvalidasi cakupan kegiatan/peserta.
+| 19 | Kritis | Tautan token tidak bisa dirender untuk anon | `kegiatan` hanya bisa dibaca `authenticated`; ditambah RPC SECURITY DEFINER `assessment_task_context` yang hanya mengembalikan kegiatan + peserta milik tugas.
+| 20 | Tinggi | `evaluations` masih `with_check = true` (anon bisa menyuntik nilai) | `eval_insert` diganti `eval_staff_insert` (`is_staff()`); jalur token memakai RPC SECURITY DEFINER.
+| 21 | Tinggi | Nilai baru tidak muncul di Nilai Akhir sampai tombol "Hitung" ditekan | `finalize_registration_score(uuid)` dipanggil setiap kali nilai disimpan/dihapus (staf maupun token); `compute_final_scores` memakai fungsi yang sama.
+| 22 | Sedang | `material_code` NULL membuat tes harian berulang | Ditulis sebagai string kosong agar UNIQUE `(registration_id, kind, material_code, date)` berlaku.
+| 23 | Sedang | `harian` dan `akhir` ditolak `task_write_scores` | Keduanya ditambahkan (`daily` untuk tes harian, tabel `evaluations` untuk `akhir`).
+| 24 | Ringan | Logo masih placeholder SVG | Memakai `PMIlogo.png` dari Google Drive (`1J5-rHardiXeC7n3Mt6u5VO9-B-9tRdHz`), dipangkas persegi → `public/brand/pmi-logo.png`; dipakai di sidebar, login, dan ikon situs.

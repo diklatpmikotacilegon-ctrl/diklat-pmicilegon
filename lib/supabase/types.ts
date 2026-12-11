@@ -443,6 +443,22 @@ export interface Notification {
   created_at: string;
 }
 
+export interface AssessmentTask {
+  id: string;
+  kegiatan_id: string;
+  registration_id: string | null;
+  assignee_name: string;
+  assignee_phone: string | null;
+  scope: string;
+  token_hash: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  last_used_at: string | null;
+  notes: string | null;
+}
+
 export interface Database {
   public: {
     Tables: {
@@ -477,6 +493,7 @@ export interface Database {
       budget_items: TableDef<BudgetItem>;
       audit_logs: TableDef<AuditLog>;
       notifications: TableDef<Notification>;
+      assessment_tasks: TableDef<AssessmentTask>;
     };
     Views: {
       v_final_scores: ViewDef<{
@@ -501,6 +518,13 @@ export interface Database {
       dashboard_stats: { Args: { p_kegiatan_id?: string | null }; Returns: Json };
       compute_final_scores: { Args: { p_kegiatan_id: string }; Returns: number };
       verify_certificate: { Args: { p_pin: string }; Returns: Json };
+      assessment_task_by_token: { Args: { p_token: string }; Returns: Json };
+      assessment_task_context: { Args: { p_token: string }; Returns: Json };
+      finalize_registration_score: { Args: { p_registration_id: string }; Returns: undefined };
+      task_write_scores: {
+        Args: { p_token: string; p_registration_id: string; p_kind: string; p_payload: Json };
+        Returns: Json;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
@@ -539,4 +563,5 @@ export type Tables = {
   budget_items: BudgetItem;
   audit_logs: AuditLog;
   notifications: Notification;
+  assessment_tasks: AssessmentTask;
 };

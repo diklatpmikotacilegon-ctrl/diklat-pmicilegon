@@ -1,0 +1,432 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireAdmin, requireStaff } from "@/lib/auth";
+import type { ActionState } from "@/app/actions/diklat";
+import type { JenisPenilaian } from "@/lib/penilaian";
+
+const ANGKA = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Ambil nilai mentah dari FormData sebagai angka yang sudah dibatasi 0–100. */
+function skor(fd: FormData, key: string, max = 100) {
+  const n = ANGKA(fd.get(key));
+  if (n === null) return null;
+  return Math.min(max, Math.max(0, n));
+}
+
+function butuhKegiatan(fd: FormData) {
+  const kegiatan = String(fd.get("kegiatan_id") ?? "").trim();
+  const reg = String(fd.get("registration_id") ?? "").trim();
+  if (!kegiatan || !reg) return null;
+  return { kegiatan, reg };
+}
+
+/**
+ * Korelasi: setiap perubahan nilai harus langsung tercermin di
+ * `final_assessments` (yang menjadi sumber halaman Nilai Akhir, export CSV,
+ * dan sertifikat). Tanpa ini, nilai baru hanya terlihat setelah staf menekan
+ * "Hitung nilai akhir".
+ */
+async function finalisasi(
+  supabase: Awaited<ReturnType<typeof requireStaff>>["supabase"],
+  registrationId: string
+) {
+  await supabase.rpc("finalize_registration_score" as never, { p_registration_id: registrationId } as never);
+}
+
+const revalidateNilai = (kegiatan: string) => {
+  revalidatePath("/nilai");
+  revalidatePath("/evaluasi");
+  revalidatePath(`/kegiatan/${kegiatan}`);
+  revalidatePath("/dashboard");
+  revalidatePath("/penilaian");
+  revalidatePath("/nilai-saya");
+};
+
+// ============================================================
+// KAP (pengetahuan / sikap / keterampilan per hari)
+// ============================================================
+export async function simpanKap(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { supabase, profile } = await requireStaff();
+  const ids = butuhKegiatan(fd);
+  if (!ids) return { ok: false, message: "Pilih peserta terlebih dahulu." };
+
+  const date = String(fd.get("date") ?? "").trim() || new Date().toISOString().slice(0, 10);
+  const rows = (
+    [
+      ["pengetahuan", skor(fd, "pengetahuan")],
+      ["sikap", skor(fd, "sikap")],
+      ["keterampilan", skor(fd, "keterampilan")],
+    ] as const
+  )
+    .filter(([, v]) => v !== null)
+    .map(([aspect, v]) => ({
+      kegiatan_id: ids.kegiatan,
+      registration_id: ids.reg,
+      date,
+      aspect,
+      score: v as number,
+      assessor_id: profile.id,
+      notes: String(fd.get("notes") ?? "").trim() || null,
+    }));
+
+  if (!rows.length) return { ok: false, message: "Isi minimal satu aspek nilai." };
+
+  const { error } = await supabase.from("kap_records").upsert(rows as never, {
+    onConflict: "registration_id,date,aspect",
+  });
+  if (error) return { ok: false, message: error.message };
+
+  await finalisasi(supabase, ids.reg);
+  revalidateNilai(ids.kegiatan);
+  return { ok: true, message: `Nilai KAP ${date} tersimpan.` };
+}
+
+export async function hapusKap(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { supabase } = await requireStaff();
+  const id = String(fd.get("id") ?? "").trim();
+  const kegiatan = String(fd.get("kegiatan_id") ?? "").trim();
+  if (!id) return { ok: false, message: "Baris tidak dikenal." };
+
+  const { data: hapus } = await supabase
+    .from("kap_records")
+    .delete()
+    .eq("id", id)
+    .select("registration_id");
+  const reg = hapus?.[0]?.registration_id;
+  if (reg) await finalisasi(supabase, reg);
+
+  if (kegiatan) revalidateNilai(kegiatan);
+  return { ok: true, message: "Catatan KAP dihapus." };
+}
+
+// ============================================================
+// Pre/post test & tes materi harian
+// ============================================================
+export async function simpanTes(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { supabase } = await requireStaff();
+  const ids = butuhKegiatan(fd);
+  if (!ids) return { ok: false, message: "Pilih peserta terlebih dahulu." };
+
+  const kind = String(fd.get("kind") ?? "pretest");
+  if (!["pretest", "posttest", "daily"].includes(kind)) {
+    return { ok: false, message: "Jenis tes tidak dikenal." };
+  }
+
+  const correct = ANGKA(fd.get("correct"));
+  const total = ANGKA(fd.get("total_questions"));
+  if (correct === null || total === null || total <= 0) {
+    return { ok: false, message: "Jumlah benar dan total soal wajib diisi (total > 0)." };
+  }
+  if (correct > total) return { ok: false, message: "Jumlah benar tidak boleh melebihi total soal." };
+
+  const payload = {
+    kegiatan_id: ids.kegiatan,
+    registration_id: ids.reg,
+    kind,
+    // Pakai string kosong, bukan NULL: indeks unik (registration_id, kind,
+    // material_code, date) tidak menganggap dua NULL sebagai bentrok.
+    material_code: String(fd.get("material_code") ?? "").trim(),
+    date: String(fd.get("date") ?? "").trim() || new Date().toISOString().slice(0, 10),
+    correct,
+    total_questions: total,
+    score: Math.round((correct / total) * 10000) / 100,
+  };
+
+  const { error } = await supabase.from("test_results").upsert(payload as never, {
+    onConflict: "registration_id,kind,material_code,date",
+  });
+  if (error) return { ok: false, message: error.message };
+
+  revalidateNilai(ids.kegiatan);
+  return { ok: true, message: `Nilai ${kind} tersimpan (${payload.score}).` };
+}
+
+export async function hapusTes(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { supabase } = await requireStaff();
+  const id = String(fd.get("id") ?? "").trim();
+  const kegiatan = String(fd.get("kegiatan_id") ?? "").trim();
+  if (!id) return { ok: false, message: "Baris tidak dikenal." };
+
+  const { error } = await supabase.from("test_results").delete().eq("id", id);
+  if (error) return { ok: false, message: error.message };
+
+  if (kegiatan) revalidateNilai(kegiatan);
+  return { ok: true, message: "Nilai tes dihapus." };
+}
+
+// ============================================================
+// Simulasi praktik
+// ============================================================
+export async function simpanSimulasi(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { supabase, profile } = await requireStaff();
+  const ids = butuhKegiatan(fd);
+  if (!ids) return { ok: false, message: "Pilih peserta terlebih dahulu." };
+
+  const simNo = ANGKA(fd.get("sim_no"));
+  const nilai = skor(fd, "score");
+  if (!simNo || simNo < 1) return { ok: false, message: "Nomor simulasi wajib diisi." };
+  if (nilai === null) return { ok: false, message: "Nilai simulasi wajib diisi." };
+
+  const { error } = await supabase.from("simulation_scores").upsert(
+    {
+      kegiatan_id: ids.kegiatan,
+      registration_id: ids.reg,
+      sim_no: simNo,
+      score: nilai,
+      assessor_id: profile.id,
+      notes: String(fd.get("notes") ?? "").trim() || null,
+    } as never,
+    { onConflict: "registration_id,sim_no" }
+  );
+  if (error) return { ok: false, message: error.message };
+
+  revalidateNilai(ids.kegiatan);
+  return { ok: true, message: `Nilai simulasi ${simNo} tersimpan.` };
+}
+
+export async function hapusSimulasi(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { supabase } = await requireStaff();
+  const id = String(fd.get("id") ?? "").trim();
+  const kegiatan = String(fd.get("kegiatan_id") ?? "").trim();
+  if (!id) return { ok: false, message: "Baris tidak dikenal." };
+
+  const { error } = await supabase.from("simulation_scores").delete().eq("id", id);
+  if (error) return { ok: false, message: error.message };
+  if (kegiatan) revalidateNilai(kegiatan);
+  return { ok: true, message: "Nilai simulasi dihapus." };
+}
+
+// ============================================================
+// Skor sikap harian (5 item)
+// ============================================================
+export async function simpanSikap(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { supabase, profile } = await requireStaff();
+  const ids = butuhKegiatan(fd);
+  if (!ids) return { ok: false, message: "Pilih peserta terlebih dahulu." };
+
+  const item = {
+    disiplin: skor(fd, "disiplin"),
+    kesopanan: skor(fd, "kesopanan"),
+    motivasi: skor(fd, "motivasi"),
+    kerjasama: skor(fd, "kerjasama"),
+    kreativitas: skor(fd, "kreativitas"),
+  };
+  const terisi = Object.values(item).filter((v) => v !== null) as number[];
+  if (!terisi.length) return { ok: false, message: "Isi minimal satu item sikap." };
+
+  const total = Math.round((terisi.reduce((a, b) => a + b, 0) / terisi.length) * 100) / 100;
+
+  const { error } = await supabase.from("attitude_scores").upsert(
+    {
+      kegiatan_id: ids.kegiatan,
+      registration_id: ids.reg,
+      date: String(fd.get("date") ?? "").trim() || new Date().toISOString().slice(0, 10),
+      disiplin: item.disiplin ?? 0,
+      kesopanan: item.kesopanan ?? 0,
+      motivasi: item.motivasi ?? 0,
+      kerjasama: item.kerjasama ?? 0,
+      kreativitas: item.kreativitas ?? 0,
+      total,
+      assessor_id: profile.id,
+    } as never,
+    { onConflict: "registration_id,date" }
+  );
+  if (error) return { ok: false, message: error.message };
+
+  revalidateNilai(ids.kegiatan);
+  return { ok: true, message: `Skor sikap tersimpan (rata-rata ${total}).` };
+}
+
+export async function hapusSikap(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { supabase } = await requireStaff();
+  const id = String(fd.get("id") ?? "").trim();
+  const kegiatan = String(fd.get("kegiatan_id") ?? "").trim();
+  if (!id) return { ok: false, message: "Baris tidak dikenal." };
+
+  const { error } = await supabase.from("attitude_scores").delete().eq("id", id);
+  if (error) return { ok: false, message: error.message };
+  if (kegiatan) revalidateNilai(kegiatan);
+  return { ok: true, message: "Skor sikap dihapus." };
+}
+
+// ============================================================
+// Tugas input nilai tanpa login
+// ============================================================
+const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+function buatToken() {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => abc[b % abc.length]).join("");
+}
+
+export async function buatTugasNilai(
+  _prev: ActionState,
+  fd: FormData
+): Promise<ActionState & { token?: string; tautan?: string }> {
+  const { supabase, profile } = await requireAdmin();
+  const kegiatan = String(fd.get("kegiatan_id") ?? "").trim();
+  const nama = String(fd.get("assignee_name") ?? "").trim();
+  const scope = String(fd.get("scope") ?? "kap");
+  const expiry = String(fd.get("expires_at") ?? "").trim();
+  const satuPeserta = String(fd.get("registration_id") ?? "").trim();
+
+  if (!kegiatan) return { ok: false, message: "Kegiatan tidak dikenal." };
+  if (!nama) return { ok: false, message: "Nama penginput wajib diisi." };
+
+  const token = buatToken();
+  // Token mentah hanya dikembalikan sekali ke pemanggil; database hanya
+  // menyimpan hash SHA-256, sehingga isi tabel tidak bisa dipakai login.
+  const { createHash } = await import("node:crypto");
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+
+  const { error } = await supabase.from("assessment_tasks").insert({
+    kegiatan_id: kegiatan,
+    registration_id: satuPeserta || null,
+    assignee_name: nama,
+    assignee_phone: String(fd.get("assignee_phone") ?? "").trim() || null,
+    scope,
+    token_hash: tokenHash,
+    expires_at: expiry ? new Date(expiry).toISOString() : null,
+    created_by: profile.id,
+    notes: String(fd.get("notes") ?? "").trim() || null,
+  } as never);
+
+  if (error) return { ok: false, message: `Gagal membuat tugas: ${error.message}` };
+
+  revalidatePath("/penilaian");
+  return { ok: true, message: "Tugas dibuat. Salin tautan di bawah dan kirimkan ke penginput.", token };
+}
+
+export async function cabutTugas(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { supabase } = await requireAdmin();
+  const id = String(fd.get("id") ?? "").trim();
+  if (!id) return { ok: false, message: "Tugas tidak dikenal." };
+
+  const { error } = await supabase
+    .from("assessment_tasks")
+    .update({ revoked_at: new Date().toISOString() } as never)
+    .eq("id", id);
+
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/penilaian");
+  return { ok: true, message: "Tugas dicabut; tautan tidak berlaku lagi." };
+}
+
+export async function hapusTugas(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { supabase } = await requireAdmin();
+  const id = String(fd.get("id") ?? "").trim();
+  if (!id) return { ok: false, message: "Tugas tidak dikenal." };
+
+  const { error } = await supabase.from("assessment_tasks").delete().eq("id", id);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/penilaian");
+  return { ok: true, message: "Tugas dihapus permanen." };
+}
+
+// ============================================================
+// Evaluasi (harian umum / akhir / perilaku)
+// ============================================================
+export async function simpanEvaluasi(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { supabase } = await requireStaff();
+  const kegiatan = String(fd.get("kegiatan_id") ?? "").trim();
+  const form_type = String(fd.get("form_type") ?? "") as "harian_umum" | "harian_pelatih" | "akhir" | "perilaku";
+
+  if (!kegiatan) return { ok: false, message: "Kegiatan tidak dikenal." };
+  if (!["harian_umum", "harian_pelatih", "akhir", "perilaku"].includes(form_type)) {
+    return { ok: false, message: "Jenis evaluasi tidak dikenal." };
+  }
+
+  const answers: { code: string; score: number }[] = [];
+  fd.forEach((v, k) => {
+    if (k.startsWith("q_")) answers.push({ code: k.slice(2), score: Number(v) });
+  });
+
+  if (!answers.length) return { ok: false, message: "Belum ada jawaban yang diisi." };
+
+  const avg = answers.reduce((a, b) => a + b.score, 0) / answers.length;
+  const baik = answers.filter((a) => a.score >= 3).length;
+  const kurang = answers.filter((a) => a.score <= 1).length;
+
+  const { error } = await supabase.from("evaluations").insert({
+    kegiatan_id: kegiatan,
+    form_type,
+    date: String(fd.get("date") ?? "").trim() || new Date().toISOString().slice(0, 10),
+    subject_trainer_id: (String(fd.get("subject_trainer_id") ?? "").trim() || null) as never,
+    answers: answers as never,
+    avg_score: Number(avg.toFixed(2)),
+    baik_pct: Number(((baik / answers.length) * 100).toFixed(2)),
+    kurang_pct: Number(((kurang / answers.length) * 100).toFixed(2)),
+    comment: String(fd.get("comment") ?? "").trim() || null,
+  } as never);
+
+  if (error) return { ok: false, message: error.message };
+  revalidateNilai(kegiatan);
+  return { ok: true, message: `Evaluasi tersimpan (rata-rata ${avg.toFixed(2)} / 4).` };
+}
+
+export async function hapusEvaluasi(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { supabase } = await requireStaff();
+  const id = String(fd.get("id") ?? "").trim();
+  const kegiatan = String(fd.get("kegiatan_id") ?? "").trim();
+  if (!id) return { ok: false, message: "Baris tidak dikenal." };
+
+  const { error } = await supabase.from("evaluations").delete().eq("id", id);
+  if (error) return { ok: false, message: error.message };
+  if (kegiatan) revalidateNilai(kegiatan);
+  return { ok: true, message: "Evaluasi dihapus." };
+}
+
+export type TugasRingkas = {
+  id: string;
+  assignee_name: string;
+  assignee_phone: string | null;
+  scope: string;
+  registration_id: string | null;
+  nama_peserta: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  last_used_at: string | null;
+  notes: string | null;
+};
+
+/** Daftar tugas untuk satu kegiatan. Hash token tidak pernah dikirim ke klien. */
+export async function daftarTugas(kegiatanId: string): Promise<TugasRingkas[]> {
+  const { supabase } = await requireStaff();
+  if (!kegiatanId) return [];
+
+  const { data } = await supabase
+    .from("assessment_tasks")
+    .select("id, assignee_name, assignee_phone, scope, registration_id, expires_at, revoked_at, created_at, last_used_at, notes")
+    .eq("kegiatan_id", kegiatanId)
+    .order("created_at", { ascending: false });
+
+  const rows = data ?? [];
+  const regIds = [...new Set(rows.map((r) => r.registration_id).filter((v): v is string => Boolean(v)))];
+
+  const nama = new Map<string, string>();
+  if (regIds.length) {
+    const { data: regs } = await supabase.from("registrations").select("id, full_name").in("id", regIds);
+    for (const r of regs ?? []) nama.set(r.id, r.full_name);
+  }
+
+  return rows.map((r) => ({
+    id: r.id,
+    assignee_name: r.assignee_name,
+    assignee_phone: r.assignee_phone,
+    scope: r.scope,
+    registration_id: r.registration_id,
+    nama_peserta: r.registration_id ? (nama.get(r.registration_id) ?? null) : null,
+    expires_at: r.expires_at,
+    revoked_at: r.revoked_at,
+    created_at: r.created_at,
+    last_used_at: r.last_used_at,
+    notes: r.notes,
+  }));
+}
+
+export type { JenisPenilaian };

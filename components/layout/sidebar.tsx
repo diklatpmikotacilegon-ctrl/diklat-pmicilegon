@@ -8,6 +8,7 @@ import {
   BarChart3,
   BookOpen,
   ClipboardCheck,
+  ClipboardList,
   FileCheck2,
   FileText,
   FolderCheck,
@@ -62,6 +63,7 @@ const NAV: { title: string; items: NavItem[] }[] = [
   {
     title: "Penilaian",
     items: [
+      { href: "/penilaian", label: "Input Nilai", icon: ClipboardList, roles: STAFF },
       { href: "/nilai", label: "Rekap KAP & Nilai", icon: BarChart3, roles: STAFF },
       { href: "/evaluasi", label: "Evaluasi Diklat", icon: ClipboardCheck, roles: STAFF },
       { href: "/nilai-saya", label: "Nilai Saya", icon: BarChart3, roles: ["peserta"] },

@@ -9,11 +9,12 @@ import {
   MapPin,
   Users,
 } from "lucide-react";
-import { getSession, isStaffRole } from "@/lib/auth";
+import { getSession, isAdminRole, isStaffRole } from "@/lib/auth";
 import { kegiatanStatus, registrationStatus } from "@/lib/constants";
 import { formatDate, formatNumber, formatRupiah, percent } from "@/lib/utils";
 import { EmptyState, ProgressBar, SectionCard, StatCard } from "@/components/ui/page";
 import { Donut, ScoreScale } from "@/components/ui/charts";
+import { PesertaManager } from "./peserta-manager";
 
 export const metadata = { title: "Detail Kegiatan" };
 
@@ -25,6 +26,7 @@ export default async function KegiatanDetailPage({
   const { id } = await params;
   const { profile, supabase } = await getSession();
   const staff = isStaffRole(profile.role);
+  const admin = isAdminRole(profile.role);
 
   const { data: k, error: galatKegiatan } = await supabase
     .from("kegiatan")
@@ -291,7 +293,12 @@ export default async function KegiatanDetailPage({
       )}
 
       {staff && (
-        <SectionCard title="Daftar peserta" description={`${list.length} pendaftar`} bodyClassName="p-0">
+        <SectionCard
+          title="Daftar peserta"
+          description={`${list.length} pendaftar`}
+          action={admin ? <PesertaManager kegiatanId={id} baru /> : undefined}
+          bodyClassName="p-0"
+        >
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px]">
               <thead className="border-b border-ink-100 bg-ink-50">
@@ -302,6 +309,7 @@ export default async function KegiatanDetailPage({
                   <th className="th">Asal</th>
                   <th className="th">Kontak</th>
                   <th className="th">Status</th>
+                  {admin && <th className="th w-28 text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink-100">
@@ -322,6 +330,11 @@ export default async function KegiatanDetailPage({
                       <td className="td">
                         <span className={`badge ${rs.badge}`}>{rs.label}</span>
                       </td>
+                      {admin && (
+                        <td className="td">
+                          <PesertaManager kegiatanId={id} peserta={r} />
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

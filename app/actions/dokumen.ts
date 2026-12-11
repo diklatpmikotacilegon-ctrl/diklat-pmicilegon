@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getSession, isStaffRole } from "@/lib/auth";
+import { createStorageClient } from "@/lib/supabase/storage";
 import { notify } from "@/lib/notifications";
 import type { ActionState } from "@/app/actions/diklat";
 
@@ -34,42 +35,71 @@ function extensionOf(name: string) {
 }
 
 /**
- * Unggah berkas dokumen register untuk satu item checklist kegiatan.
- * Berkas disimpan di bucket privat `dokumen-register` dengan path
- * {kegiatan_id}/{kode}/{timestamp}-{slug}.{ext}; status menjadi `uploaded`.
+ * Siapkan unggahan berkas dokumen register.
+ *
+ * Peramban mengunggah berkas LANGSUNG ke Supabase Storage memakai signed
+ * upload URL, bukan lewat Server Action. Alasannya: body Server Action dibatasi
+ * oleh framework, dan berkas 20 MB tidak akan pernah sampai ke server. Dengan
+ * jalur ini batas unggah hanya ditentukan bucket (20 MB).
+ *
+ * Fungsi ini hanya memvalidasi hak akses + jenis/ukuran berkas, lalu
+ * mengembalikan path tujuan dan token unggah.
  */
-export async function uploadComplianceFile(
-  _prev: ActionState,
-  formData: FormData
-): Promise<ActionState> {
+export async function prepareComplianceUpload(input: {
+  kegiatanId: string;
+  code: string;
+  fileName: string;
+  fileSize: number;
+  fileType: string;
+}): Promise<
+  | { ok: true; path: string; token: string; url: string }
+  | { ok: false; message: string }
+> {
   const s = await getSession();
   if (!isStaffRole(s.profile.role)) return { ok: false, message: "Tidak berwenang." };
 
-  const kegiatanId = String(formData.get("kegiatan_id") ?? "");
-  const code = String(formData.get("checklist_code") ?? "");
-  const file = formData.get("file");
-
+  const { kegiatanId, code, fileName, fileSize, fileType } = input;
   if (!kegiatanId || !code) return { ok: false, message: "Data kegiatan/dokumen tidak lengkap." };
-  if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Pilih berkas terlebih dahulu." };
-  if (file.size > MAX_SIZE) return { ok: false, message: "Ukuran berkas melebihi 20 MB." };
-  if (file.type && !ALLOWED_MIME.has(file.type)) {
+  if (!fileSize) return { ok: false, message: "Berkas kosong atau tidak terbaca." };
+  if (fileSize > MAX_SIZE) return { ok: false, message: "Ukuran berkas melebihi 20 MB." };
+  if (fileType && !ALLOWED_MIME.has(fileType)) {
     return { ok: false, message: "Format berkas tidak didukung. Gunakan PDF, Word, Excel, atau gambar." };
   }
 
-  const ext = extensionOf(file.name);
-  const path = `${kegiatanId}/${code}/${Date.now()}-${slugify(file.name)}.${ext}`;
-  const buffer = Buffer.from(await file.arrayBuffer());
+  const ext = extensionOf(fileName);
+  const path = `${kegiatanId}/${code}/${Date.now()}-${slugify(fileName)}.${ext}`;
 
-  const { error: uploadError } = await s.supabase.storage.from(BUCKET).upload(path, buffer, {
-    contentType: file.type || "application/octet-stream",
-    upsert: true,
-  });
+  const storage = await createStorageClient();
+  const { data, error } = await storage.storage.from(BUCKET).createSignedUploadUrl(path);
 
-  if (uploadError) {
-    return { ok: false, message: `Gagal mengunggah: ${uploadError.message}` };
+  if (error || !data) {
+    return { ok: false, message: `Gagal menyiapkan unggahan: ${error?.message ?? "tanpa keterangan"}` };
   }
 
-  // Hapus berkas lama (jika ada dan berbeda) agar bucket tidak menumpuk.
+  return { ok: true, path: data.path, token: data.token, url: data.signedUrl };
+}
+
+/** Catat berkas yang sudah terunggah langsung ke Storage ke tabel dokumen. */
+export async function finalizeComplianceUpload(input: {
+  kegiatanId: string;
+  code: string;
+  path: string;
+  fileName: string;
+  fileSize: number;
+  fileType: string;
+}): Promise<ActionState> {
+  const s = await getSession();
+  if (!isStaffRole(s.profile.role)) return { ok: false, message: "Tidak berwenang." };
+
+  const { kegiatanId, code, path, fileName, fileSize, fileType } = input;
+  if (!kegiatanId || !code || !path) return { ok: false, message: "Data unggahan tidak lengkap." };
+
+  // Hanya izinkan path yang memang milik kegiatan ini agar sesi tidak bisa
+  // dikaburkan untuk menulis path kegiatan lain.
+  if (!path.startsWith(`${kegiatanId}/${code}/`)) {
+    return { ok: false, message: "Path unggahan tidak sesuai." };
+  }
+
   const { data: existing } = await s.supabase
     .from("compliance_documents")
     .select("file_url, id")
@@ -77,17 +107,16 @@ export async function uploadComplianceFile(
     .eq("checklist_code", code)
     .maybeSingle();
 
-  const now = new Date().toISOString();
   const payload = {
     kegiatan_id: kegiatanId,
     checklist_code: code,
     status: "uploaded" as const,
     file_url: path,
-    file_name: file.name.slice(0, 180),
-    file_mime: file.type || null,
-    file_size: file.size,
+    file_name: fileName.slice(0, 180),
+    file_mime: fileType || null,
+    file_size: fileSize,
     uploaded_by: s.profile.id,
-    uploaded_at: now,
+    uploaded_at: new Date().toISOString(),
     notes: null,
   };
 
@@ -95,7 +124,11 @@ export async function uploadComplianceFile(
     .from("compliance_documents")
     .upsert(payload, { onConflict: "kegiatan_id,checklist_code" });
 
-  if (dbError) return { ok: false, message: dbError.message };
+  if (dbError) {
+    // Jangan tinggalkan berkas yatim bila pencatatan gagal.
+    await s.supabase.storage.from(BUCKET).remove([path]);
+    return { ok: false, message: `Berkas terunggah tetapi gagal dicatat: ${dbError.message}` };
+  }
 
   if (existing?.file_url && existing.file_url !== path) {
     await s.supabase.storage.from(BUCKET).remove([existing.file_url]);
@@ -106,21 +139,21 @@ export async function uploadComplianceFile(
     action: "compliance.upload",
     entity: "compliance_documents",
     entity_id: existing?.id ?? null,
-    detail: { checklist_code: code, file_name: file.name, size: file.size },
+    detail: { checklist_code: code, file_name: fileName, size: fileSize },
   });
 
   await notify(s.supabase, {
     roleAudience: "provinsi",
     kind: "info",
     title: "Dokumen register baru diunggah",
-    body: `${file.name} siap diverifikasi untuk kegiatan terkait.`,
+    body: `${fileName} siap diverifikasi untuk kegiatan terkait.`,
     href: "/verifikasi",
     entity: "compliance_documents",
   });
 
   revalidatePath("/dokumen");
   revalidatePath("/verifikasi");
-  return { ok: true, message: `Berkas "${file.name}" berhasil diunggah.` };
+  return { ok: true, message: `Berkas "${fileName}" berhasil diunggah.` };
 }
 
 /** Buat tautan unduh sementara (15 menit) untuk berkas dokumen. */
