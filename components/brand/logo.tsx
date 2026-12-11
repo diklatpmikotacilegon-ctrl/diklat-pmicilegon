@@ -1,4 +1,3 @@
-import Image from "next/image";
 import { cn } from "@/lib/utils";
 
 /**
@@ -6,26 +5,31 @@ import { cn } from "@/lib/utils";
  *
  * Berkas sumber: Google Drive id `1J5-rHardiXeC7n3Mt6u5VO9-B-9tRdHz`
  * (PMIlogo.png). Sudah dipangkas dari kanvas lebar menjadi persegi dan
- * disimpan di `public/brand/pmi-logo.png` agar tidak bergantung pada izin
- * Drive saat runtime.
+ * disimpan di `public/brand/pmi-logo.png` (46 KB) agar tidak bergantung
+ * pada izin Drive saat runtime.
+ *
+ * Sengaja memakai `<img>` biasa, bukan `next/image`: pengoptimal gambar
+ * (`/_next/image`) menjawab 500 di runtime produksi sehingga logo hilang.
+ * Untuk berkas 46 KB yang tampil maksimal 56 px, optimasi tidak diperlukan.
  */
 export function Logo({ className, size = 36 }: { className?: string; size?: number }) {
   return (
     <span
-      className={cn("inline-grid shrink-0 place-items-center overflow-hidden rounded-lg bg-white shadow-sm ring-1 ring-ink-150", className)}
+      className={cn(
+        "inline-grid shrink-0 place-items-center overflow-hidden rounded-lg bg-white shadow-sm ring-1 ring-ink-150",
+        className
+      )}
       style={{ width: size, height: size }}
     >
-      <Image
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
         src="/brand/pmi-logo.png"
         alt="Logo PMI"
         width={size}
         height={size}
-        // Berkas hanya 46 KB dan ditampilkan maksimal 56 px. Melewati
-        // pengoptimal gambar membuat logo tetap tampil walau `sharp` tidak
-        // tersedia di runtime (sebelumnya /_next/image menjawab 500).
-        unoptimized
         className="h-full w-full object-contain p-[6%]"
-        priority
+        loading="eager"
+        decoding="async"
       />
     </span>
   );
