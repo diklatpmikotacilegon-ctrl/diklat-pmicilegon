@@ -95,6 +95,18 @@ export type KegiatanStatus =
   | "completed"
   | "cancelled";
 
+/** Satu dokumen baku yang disalin ke folder Drive kegiatan. */
+export interface KegiatanDriveFile {
+  id: string;
+  kegiatan_id: string;
+  kunci: string;
+  nama: string;
+  subfolder: string;
+  file_id: string;
+  web_view_link: string | null;
+  created_at: string;
+}
+
 export interface Kegiatan {
   id: string;
   training_id: string;
@@ -114,6 +126,10 @@ export interface Kegiatan {
   pic_phone: string | null;
   notes: string | null;
   created_by: string | null;
+  /** Folder Drive kegiatan (ADM / TRANSKIP NILAI / LAPORAN ada di dalamnya). */
+  drive_folder_id: string | null;
+  drive_folder_url: string | null;
+  drive_folder_manual: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -464,6 +480,7 @@ export interface AssessmentTask {
 export interface Database {
   public: {
     Tables: {
+      kegiatan_drive_files: TableDef<KegiatanDriveFile>;
       organizations: TableDef<Organization>;
       units: TableDef<Unit>;
       profiles: TableDef<Profile>;

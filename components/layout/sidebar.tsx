@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   FileCheck2,
+  FileStack,
   FileText,
   FolderCheck,
   GraduationCap,
@@ -87,6 +88,7 @@ const NAV: { title: string; items: NavItem[] }[] = [
     title: "Pengaturan",
     items: [
       { href: "/pengguna", label: "Pengguna & Peran", icon: Settings, roles: ADMIN },
+      { href: "/dokumen-baku", label: "Dokumen Baku", icon: FileStack, roles: STAFF },
       { href: "/profil", label: "Profil Saya", icon: UserRound, roles: ALL },
     ],
   },

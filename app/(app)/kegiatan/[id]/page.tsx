@@ -15,6 +15,9 @@ import { formatDate, formatNumber, formatRupiah, percent } from "@/lib/utils";
 import { EmptyState, ProgressBar, SectionCard, StatCard } from "@/components/ui/page";
 import { Donut, ScoreScale } from "@/components/ui/charts";
 import { PesertaManager } from "./peserta-manager";
+import { PanelDrive } from "./panel-drive";
+import { driveEmail, driveSiap } from "@/lib/drive/google";
+
 
 export const metadata = { title: "Detail Kegiatan" };
 
@@ -57,6 +60,7 @@ export default async function KegiatanDetailPage({
     { data: trainers },
     { data: kegiatanTrainers },
     { data: certs },
+    { data: driveFiles },
   ] = await Promise.all([
     supabase.from("trainings").select("*").eq("id", k.training_id).maybeSingle(),
     k.unit_id
@@ -69,6 +73,11 @@ export default async function KegiatanDetailPage({
     supabase.from("trainers").select("id, full_name, organization"),
     supabase.from("kegiatan_trainers").select("*").eq("kegiatan_id", id),
     supabase.from("certificates").select("id, status").eq("kegiatan_id", id),
+    supabase
+      .from("kegiatan_drive_files")
+      .select("kunci, nama, subfolder, web_view_link")
+      .eq("kegiatan_id", id)
+      .order("subfolder"),
   ]);
 
   const list = regs ?? [];
@@ -291,6 +300,27 @@ export default async function KegiatanDetailPage({
           </SectionCard>
         </div>
       )}
+
+      <SectionCard
+        title="Folder Google Drive kegiatan"
+        description="Tempat seluruh dokumen baku kegiatan: ADM, TRANSKIP NILAI, dan LAPORAN."
+      >
+        <PanelDrive
+          kegiatanId={id}
+          kegiatanNama={k.name}
+          folderUrl={k.drive_folder_url ?? null}
+          manual={Boolean(k.drive_folder_manual)}
+          driveAktif={driveSiap()}
+          driveEmail={driveEmail()}
+          admin={admin}
+          dokumen={(driveFiles ?? []).map((d) => ({
+            kunci: d.kunci,
+            nama: d.nama,
+            subfolder: d.subfolder,
+            web_view_link: d.web_view_link,
+          }))}
+        />
+      </SectionCard>
 
       {staff && (
         <SectionCard
