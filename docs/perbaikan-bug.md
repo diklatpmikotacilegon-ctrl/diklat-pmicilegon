@@ -258,3 +258,68 @@ bukan 500 lagi.
 sandi salah juga 500 (memisahkan kegagalan sebelum/sesudah verifikasi), lalu
 pakai `pg_stat_statements` untuk melihat query mana yang benar-benar berjalan
 dan berapa baris yang dikembalikan.
+
+## 17. "404 setelah login" — audit menyeluruh dan tiga cacat yang sebenarnya
+
+Keluhan yang masuk: setelah berhasil masuk, aplikasi menampilkan halaman
+tidak ditemukan. Audit dilakukan berlapis, bukan menebak.
+
+### Yang terbukti sehat
+
+Semua rute nyata diuji di produksi memakai sesi sungguhan (login lewat
+Server Action, cookie hasilnya dipakai untuk meminta halaman berikutnya):
+
+- 13 rute staf sebagai admin: `/dashboard`, `/kegiatan`, `/pengguna`,
+  `/peserta`, `/nilai`, `/laporan`, `/dokumen`, `/verifikasi`,
+  `/sertifikat`, `/notifikasi`, `/evaluasi`, `/kurikulum`, `/pelatih`
+  — semuanya **200**.
+- Matriks 4 peran × 8 rute: setiap penolakan muncul sebagai
+  **307 → `/dashboard`**, tidak satu pun **404**.
+- `/kegiatan/55555555-5555-5555-5555-000000000001` (ID nyata) dibuka
+  sebagai admin, pelatih, dan peserta: **200** "Detail Kegiatan".
+- Tujuan semua `redirect()` dan setiap `href` di `app/` + `components/`
+  diperiksa satu per satu: semuanya punya rute.
+
+Jadi tidak ada rute yang hilang dan tidak ada tautan yang menunjuk
+alamat mati.
+
+### Tiga cacat yang benar-benar ada
+
+**a. Galat kueri dilaporkan sebagai "data tidak ada".**
+`/kegiatan/[id]` dan `/sertifikat/cetak/[id]` memakai `maybeSingle()` lalu
+memanggil `notFound()` tanpa membedakan dua keadaan: datanya memang tidak
+ada, atau kuerinya gagal (jaringan, RLS, DB sibuk). Akibatnya gangguan
+sesaat muncul sebagai **404** — persis keluhan pengguna. Sekarang galat
+kueri di-`throw` (dirender oleh `app/(app)/error.tsx` dengan tombol "Coba
+lagi"), sedangkan `notFound()` hanya dipakai bila datanya benar-benar
+absen.
+
+**b. Menu peran tidak konsisten.**
+`components/layout/sidebar.tsx` mendaftar `STAFF` tanpa `provinsi` dan
+`pusat`, padahal `requireStaff()` di `lib/auth.ts` mengizinkan keduanya.
+Pengguna dengan peran itu bisa membuka halamannya lewat URL tetapi tidak
+melihat menunya. Daftar peran kini disamakan.
+
+**c. Halaman galat kosong.**
+Sebelumnya tidak ada `error.tsx` di segmen `(app)`, sehingga galat server
+jatuh ke layar putih. Ditambahkan `app/(app)/error.tsx` (client boundary,
+menampilkan pesan, tombol "Coba lagi", tautan ke daftar kegiatan, dan
+digest galat untuk penelusuran).
+
+### Catatan teknis: mengapa `curl` melihat halaman kosong
+
+Saat galat dilempar dari Server Component yang sedang *streaming*, Next
+mengirim **500 dengan kerangka HTML** lalu menaruh galatnya di payload
+flight: `8:E{"digest":"..."}`. Boundary `error.tsx` dirender **di klien
+setelah hidrasi**, jadi `curl` hanya melihat `<title>` dan `<!--$?-->`.
+Ini perilaku normal Next 15, bukan tanda UI galat tidak ada. Kesimpulan:
+jangan menilai keberadaan halaman galat dari HTML mentah.
+
+### Temuan data (bukan bug kode)
+
+Akun demo `relawan@diklatpmi.test` hanya memiliki **1** registrasi
+tertaut; 15 dari 16 registrasi demo ber-`profile_id` **NULL**, sehingga
+sertifikatnya tidak muncul di "Sertifikat Saya". Ini data contoh, bukan
+cacat logika: pendaftaran nyata lewat `/daftar` membuat profil dengan id
+yang sama dengan `auth.uid()`. Perbaikan opsional: isi `profile_id` pada
+data demo, atau tautkan 15 registrasi itu ke profil peserta demo.

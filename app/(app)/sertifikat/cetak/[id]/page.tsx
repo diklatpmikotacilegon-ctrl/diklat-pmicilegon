@@ -33,8 +33,14 @@ export default async function CetakSertifikatPage({ params }: { params: Promise<
     .maybeSingle();
 
   // Peserta hanya boleh mencetak sertifikat miliknya sendiri.
+  const staf = isStaffRole(profile.role);
   const owns = reg?.profile_id === profile.id;
-  if (!isStaffRole(profile.role) && !owns) notFound();
+  if (!staf && !owns) notFound();
+
+  // Tombol kembali harus menuju halaman yang memang boleh dibuka peran ini.
+  // Peserta tidak punya akses ke /sertifikat (menu staf), jadi mengarahkan
+  // mereka ke sana hanya membuang mereka kembali ke dasbor.
+  const kembaliKe = staf ? "/sertifikat" : "/sertifikat-saya";
 
   const { data: score } = await supabase
     .from("v_final_scores")
@@ -56,7 +62,7 @@ export default async function CetakSertifikatPage({ params }: { params: Promise<
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <Link href="/sertifikat" className="btn-ghost text-sm">
+        <Link href={kembaliKe} className="btn-ghost text-sm">
           <ArrowLeft className="h-4 w-4" /> Kembali
         </Link>
         <PrintButton />
