@@ -1,11 +1,25 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Check, CloudUpload, Copy, ExternalLink, FolderOpen, Link2, Loader2, Share2, Unlink } from "lucide-react";
+import {
+  Check,
+  CloudUpload,
+  Copy,
+  DownloadCloud,
+  ExternalLink,
+  FolderOpen,
+  Link2,
+  Loader2,
+  Share2,
+  Unlink,
+  UploadCloud,
+} from "lucide-react";
 import {
   buatFolderKegiatan,
   buatTugasDrive,
+  cerminPesertaDrive,
   lepasFolder,
+  tarikPesertaDrive,
   tautkanFolderManual,
 } from "@/app/actions/drive";
 import type { ActionState } from "@/app/actions/diklat";
@@ -54,13 +68,16 @@ export function PanelDrive({
   manual: boolean;
   driveAktif: boolean;
   driveEmail: string | null;
-  dokumen: { kunci: string; nama: string; subfolder: string; web_view_link: string | null }[];
+  dokumen: { kunci: string; nama: string; subfolder: string; file_id?: string | null; web_view_link: string | null }[];
   admin: boolean;
 }) {
   const [buatState, buat, buatPending] = useActionState(buatFolderKegiatan, null);
   const [tautState, taut, tautPending] = useActionState(tautkanFolderManual, null);
   const [lepasState, lepas, lepasPending] = useActionState(lepasFolder, null);
   const [tugasState, tugas, tugasPending] = useActionState(buatTugasDrive, null);
+  const [tarikState, tarik, tarikPending] = useActionState(tarikPesertaDrive, null);
+  const [cerminState, cermin, cerminPending] = useActionState(cerminPesertaDrive, null);
+  const [filePilih, setFilePilih] = useState("");
   const [mode, setMode] = useState<"otomatis" | "manual">("otomatis");
   const [berbagi, setBerbagi] = useState(false);
 
@@ -222,6 +239,56 @@ export function PanelDrive({
           </div>
         </form>
       )}
+
+      <div className="rounded-lg border border-violet-200 bg-violet-50 p-3">
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-violet-900">
+          <DownloadCloud className="h-3.5 w-3.5" /> Tarik data dari Drive
+        </p>
+        <p className="mt-0.5 text-[11px] leading-snug text-violet-800">
+          Penginput mengisi tabel peserta langsung di spreadsheet Drive, lalu sistem membaca berkasnya di sini.
+          Baris dicocokkan lewat NIK (atau nama bila NIK kosong) — yang sudah ada diperbarui, yang baru
+          ditambahkan sebagai pendaftar.
+        </p>
+        <form action={tarik} className="mt-2 flex flex-wrap items-end gap-2">
+          <input type="hidden" name="kegiatan_id" value={kegiatanId} />
+          <label className="min-w-56 flex-1">
+            <span className="label">Berkas di folder kegiatan</span>
+            <select
+              className="input h-9 text-sm"
+              name="file_id"
+              value={filePilih}
+              onChange={(e) => setFilePilih(e.target.value)}
+            >
+              <option value="">— pilih spreadsheet —</option>
+              {dokumen
+                .filter((d) => /xlsx|xls|csv|spreadsheet/i.test(d.nama))
+                .map((d) => (
+                  <option key={d.kunci} value={d.file_id ?? ""}>
+                    {d.nama} · {d.subfolder}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <button type="submit" className="btn-secondary text-sm" disabled={tarikPending || !filePilih}>
+            {tarikPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <DownloadCloud className="h-4 w-4" />}
+            {tarikPending ? "Membaca…" : "Tarik peserta"}
+          </button>
+          <Pesan state={tarikState} />
+        </form>
+        <p className="mt-1 text-[10px] text-violet-700">
+          Kredensial Drive belum dipasang? Tetap bisa: bagikan folder dengan “siapa pun yang memiliki
+          tautan”, lalu sistem membaca spreadsheet pilihan di atas lewat ekspor publik.
+        </p>
+
+        <form action={cermin} className="mt-2 flex flex-wrap items-center gap-2 border-t border-violet-200 pt-2">
+          <input type="hidden" name="kegiatan_id" value={kegiatanId} />
+          <button type="submit" className="btn-ghost text-xs" disabled={cerminPending}>
+            {cerminPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UploadCloud className="h-3.5 w-3.5" />}
+            {cerminPending ? "Menulis…" : "Cermin peserta ke Drive (CSV)"}
+          </button>
+          <Pesan state={cerminState} />
+        </form>
+      </div>
 
       {dokumen.length > 0 && (
         <details className="rounded-lg border border-ink-200 bg-white">

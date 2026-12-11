@@ -75,7 +75,7 @@ export default async function KegiatanDetailPage({
     supabase.from("certificates").select("id, status").eq("kegiatan_id", id),
     supabase
       .from("kegiatan_drive_files")
-      .select("kunci, nama, subfolder, web_view_link")
+      .select("kunci, nama, subfolder, file_id, web_view_link")
       .eq("kegiatan_id", id)
       .order("subfolder"),
   ]);
@@ -317,6 +317,7 @@ export default async function KegiatanDetailPage({
             kunci: d.kunci,
             nama: d.nama,
             subfolder: d.subfolder,
+            file_id: d.file_id,
             web_view_link: d.web_view_link,
           }))}
         />

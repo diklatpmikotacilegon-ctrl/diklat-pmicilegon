@@ -201,6 +201,15 @@ export async function bagikanFolder(
   return null;
 }
 
+/** Daftar isi satu folder (anak langsung saja). */
+export async function daftarAnak(indukId: string) {
+  const q = encodeURIComponent(`'${indukId}' in parents and trashed = false`);
+  const res = await panggil<{ files: DriveFile[] }>(
+    `/files?q=${q}&fields=files(id,name,mimeType,webViewLink)&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true`
+  );
+  return res.files ?? [];
+}
+
 /** Ambil metadata satu file (untuk memastikan id masih hidup). */
 export async function infoFile(fileId: string) {
   return panggil<DriveFile>(`/files/${fileId}?fields=id,name,mimeType,webViewLink&supportsAllDrives=true`);
@@ -226,6 +235,26 @@ export async function eksporCsv(fileId: string, mimeTarget = "text/csv") {
     throw new Error(`Gagal mengekspor ${fileId}: ${res.status} ${teks.slice(0, 200)}`);
   }
   return res.text();
+}
+
+/**
+ * Ekspor spreadsheet lewat URL publik (TANPA kredensial).
+ *
+ * Google Sheets yang dibagikan "siapa pun yang memiliki tautan" bisa
+ * diekspor sebagai CSV dari endpoint /export. Ini membuat fitur "tarik data"
+ * tetap berguna sebelum service account dipasang — panitia cukup memastikan
+ * folder kegiatan dibagikan dengan tautan.
+ */
+export async function eksporCsvPublik(fileId: string) {
+  const url = `https://docs.google.com/spreadsheets/d/${fileId}/export?format=csv`;
+  const res = await fetch(url, { redirect: "follow", cache: "no-store" });
+  const teks = await res.text();
+  if (!res.ok || /<html/i.test(teks.slice(0, 200))) {
+    throw new Error(
+      "Spreadsheet belum bisa dibaca publik. Bagikan folder kegiatan dengan “siapa pun yang memiliki tautan”, atau pasang kredensial Google Drive di server."
+    );
+  }
+  return teks;
 }
 
 /** Unduh isi file biner/teks apa adanya (batas wajar 20 MB). */
