@@ -18,6 +18,7 @@ import {
   Menu,
   Settings,
   Users,
+  UserRound,
   UserSquare2,
   X,
 } from "lucide-react";
@@ -84,7 +85,10 @@ const NAV: { title: string; items: NavItem[] }[] = [
   },
   {
     title: "Pengaturan",
-    items: [{ href: "/pengguna", label: "Pengguna & Peran", icon: Settings, roles: ADMIN }],
+    items: [
+      { href: "/pengguna", label: "Pengguna & Peran", icon: Settings, roles: ADMIN },
+      { href: "/profil", label: "Profil Saya", icon: UserRound, roles: ALL },
+    ],
   },
 ];
 
