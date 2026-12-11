@@ -23,7 +23,9 @@ import { bacaCsv, bacaXlsx, cariHeader } from "@/lib/drive/xlsx";
 
 export type HasilTarik = { ok: boolean; pesan: string; baru?: number; ubah?: number };
 
-const KUNCI = ["nama", "nik", "hp", "email", "instansi", "alamat", "lahir", "kelamin"];
+// Kolom jenis kelamin ditulis berbeda-beda antar template: "L/P", "JK",
+// atau "Jenis Kelamin". Salah satunya cukup; yang lain tetap dikenali.
+const KUNCI = ["nama", "nik", "hp", "email", "instansi", "alamat", "lahir", "l/p", "kelamin", "jk"];
 
 /** Pilih berkas sumber: yang ditandai `tabel_peserta`, atau spreadsheet pertama. */
 export async function pilihBerkasPeserta(
@@ -140,7 +142,8 @@ export async function tarikPesertaDariDrive(
     const nama = ambil(b, "nama");
     const nik = rapikanNik(ambil(b, "nik"));
     const cocok = (nik ? perNik.get(nik) : undefined) ?? perNama.get(nama.toLowerCase());
-    const gender = /^(p|perempuan|wanita|f)$/i.test(ambil(b, "kelamin")) ? "P" : /^(l|laki|pria|m)$/i.test(ambil(b, "kelamin")) ? "L" : null;
+    const kelamin = ambil(b, "l/p") || ambil(b, "kelamin") || ambil(b, "jk");
+    const gender = /^(p|perempuan|wanita|f)$/i.test(kelamin) ? "P" : /^(l|laki|pria|m)$/i.test(kelamin) ? "L" : null;
 
     const isian = {
       full_name: nama,
