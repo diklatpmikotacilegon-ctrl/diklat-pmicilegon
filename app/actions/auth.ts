@@ -18,6 +18,50 @@ function safeNext(raw: string) {
   return raw;
 }
 
+/**
+ * Terjemahkan galat Supabase Auth ke bahasa Indonesia.
+ *
+ * Sebelumnya pesan mentah seperti "Database error querying schema" muncul apa
+ * adanya di layar login. Pesan itu menyesatkan: pengguna mengira salah kata
+ * sandi, padahal yang rusak adalah infrastruktur basis data (hak akses tabel
+ * hilang). Sekarang gangguan server dibedakan tegas dari kredensial salah.
+ */
+function pesanAuth(message: string, code?: string) {
+  const m = message.toLowerCase();
+  const c = (code ?? "").toLowerCase();
+
+  // Gangguan di sisi server / basis data.
+  if (
+    m.includes("database error") ||
+    m.includes("querying schema") ||
+    m.includes("unexpected_failure") ||
+    c === "unexpected_failure" ||
+    m.includes("connection") ||
+    m.includes("timeout")
+  ) {
+    return (
+      "Layanan autentikasi sedang bermasalah, bukan akun Anda. " +
+      "Silakan coba lagi beberapa saat lagi; bila tetap gagal hubungi administrator."
+    );
+  }
+
+  // Kredensial.
+  if (m.includes("invalid login credentials") || c === "invalid_credentials") {
+    return "Email atau kata sandi salah. Periksa kembali.";
+  }
+  if (m.includes("email not confirmed")) {
+    return "Email belum dikonfirmasi. Periksa kotak masuk Anda lalu masuk kembali.";
+  }
+  if (m.includes("too many requests") || m.includes("rate limit")) {
+    return "Terlalu banyak percobaan masuk. Tunggu sebentar lalu coba lagi.";
+  }
+  if (m.includes("user not found")) {
+    return "Akun dengan email tersebut tidak terdaftar.";
+  }
+
+  return `Gagal masuk: ${message}`;
+}
+
 export async function login(_prev: AuthState, formData: FormData): Promise<AuthState> {
   const supabase = await createClient();
   const email = String(formData.get("email") ?? "").trim();
@@ -28,11 +72,10 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
 
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) {
-    const msg =
-      error.message === "Invalid login credentials"
-        ? "Email atau kata sandi salah. Periksa kembali."
-        : error.message;
-    return { error: msg };
+    // Catat ke log server agar administrator bisa membedakan gangguan
+    // infrastruktur dari kesalahan pengguna.
+    console.error("[SIMDIKLAT] Login gagal:", error.status, error.code, error.message);
+    return { error: pesanAuth(error.message, error.code) };
   }
 
   revalidatePath("/", "layout");
@@ -60,7 +103,10 @@ export async function register(_prev: AuthState, formData: FormData): Promise<Au
     },
   });
 
-  if (error) return { error: error.message };
+  if (error) {
+    console.error("[SIMDIKLAT] Pendaftaran gagal:", error.status, error.code, error.message);
+    return { error: pesanAuth(error.message, error.code) };
+  }
 
   // Coba login otomatis (jika konfirmasi email dimatikan)
   const { error: signErr } = await supabase.auth.signInWithPassword({ email, password });
