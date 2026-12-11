@@ -297,6 +297,8 @@ export interface ComplianceDocument {
   status: "missing" | "uploaded" | "verified" | "rejected";
   file_url: string | null;
   file_name: string | null;
+  file_mime: string | null;
+  file_size: number | null;
   uploaded_by: string | null;
   uploaded_at: string | null;
   verified_by: string | null;
@@ -427,6 +429,20 @@ export interface AuditLog {
   created_at: string;
 }
 
+export interface Notification {
+  id: string;
+  recipient_id: string | null;
+  role_audience: UserRole | null;
+  kind: "info" | "success" | "warning" | "danger";
+  title: string;
+  body: string | null;
+  href: string | null;
+  entity: string | null;
+  entity_id: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
 export interface Database {
   public: {
     Tables: {
@@ -460,6 +476,7 @@ export interface Database {
       letters: TableDef<Letter>;
       budget_items: TableDef<BudgetItem>;
       audit_logs: TableDef<AuditLog>;
+      notifications: TableDef<Notification>;
     };
     Views: {
       v_final_scores: ViewDef<{
@@ -521,4 +538,5 @@ export type Tables = {
   letters: Letter;
   budget_items: BudgetItem;
   audit_logs: AuditLog;
+  notifications: Notification;
 };

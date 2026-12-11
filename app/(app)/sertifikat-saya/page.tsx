@@ -1,6 +1,8 @@
+import Image from "next/image";
 import Link from "next/link";
-import { Award, ExternalLink, ShieldCheck } from "lucide-react";
+import { Award, ExternalLink, Printer, QrCode, ShieldCheck } from "lucide-react";
 import { getSession } from "@/lib/auth";
+import { certificateQrDataUrl, certificateVerifyUrl } from "@/lib/qr";
 import { formatDate } from "@/lib/utils";
 import { EmptyState, PageHeader, SectionCard } from "@/components/ui/page";
 
@@ -52,7 +54,9 @@ export default async function SertifikatSayaPage() {
         </SectionCard>
       ) : (
         <div className="space-y-5">
-          {certRows.map((c) => {
+          {(await Promise.all(
+            certRows.map(async (c) => ({ c, qr: c.pin_number ? await certificateQrDataUrl(c.pin_number) : null }))
+          )).map(({ c, qr }) => {
             const r = regMap.get(c.registration_id) as unknown as
               | { reg_no: string | null; kegiatan: { name: string; batch: string } | null }
               | undefined;
@@ -113,12 +117,43 @@ export default async function SertifikatSayaPage() {
                   </div>
                 </div>
 
-                <Link
-                  href={`/cek-sertifikat?pin=${c.pin_number ?? ""}`}
-                  className="btn-secondary mt-4 w-full sm:w-auto"
-                >
-                  <ExternalLink className="h-4 w-4" /> Verifikasi publik
-                </Link>
+                <div className="mt-4 flex flex-wrap items-center gap-4">
+                  <Link
+                    href={`/cek-sertifikat?pin=${c.pin_number ?? ""}`}
+                    className="btn-secondary w-full sm:w-auto"
+                  >
+                    <ExternalLink className="h-4 w-4" /> Verifikasi publik
+                  </Link>
+                  <Link href={`/sertifikat/cetak/${c.id}`} className="btn-primary w-full sm:w-auto">
+                    <Printer className="h-4 w-4" /> Lihat & cetak sertifikat
+                  </Link>
+                  {c.pin_number && (
+                    <div className="flex items-center gap-3 rounded-xl border border-ink-200 bg-white p-2.5">
+                      {qr ? (
+                        <Image
+                          src={qr}
+                          alt={`QR verifikasi ${c.pin_number}`}
+                          width={72}
+                          height={72}
+                          unoptimized
+                          className="h-18 w-18 rounded-md"
+                        />
+                      ) : (
+                        <div className="grid h-16 w-16 place-items-center rounded-md bg-ink-100">
+                          <QrCode className="h-6 w-6 text-ink-400" />
+                        </div>
+                      )}
+                      <div className="max-w-[15rem]">
+                        <p className="flex items-center gap-1 text-[11px] font-semibold text-ink-800">
+                          <QrCode className="h-3.5 w-3.5" /> QR verifikasi
+                        </p>
+                        <p className="mt-0.5 break-all text-[10px] text-ink-400">
+                          {certificateVerifyUrl(c.pin_number)}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             );
           })}

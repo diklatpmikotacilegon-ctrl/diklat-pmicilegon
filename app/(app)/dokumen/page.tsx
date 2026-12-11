@@ -4,6 +4,7 @@ import { CHECKLIST_24, CHECKLIST_CATEGORY_LABEL } from "@/lib/constants";
 import { percent } from "@/lib/utils";
 import { PageHeader, ProgressBar, SectionCard, StatCard } from "@/components/ui/page";
 import { DocStatusButton } from "./doc-status-button";
+import { DocUpload } from "./doc-upload";
 
 export const metadata = { title: "Kelengkapan Dokumen" };
 
@@ -100,7 +101,18 @@ export default async function DokumenPage({
                       <div className="flex shrink-0 items-center gap-2">
                         <span className={`badge ${meta.badge}`}>{meta.label}</span>
                         {aktif && (
-                          <DocStatusButton kegiatanId={aktif} code={c.code} status={rec?.status ?? "missing"} />
+                          <>
+                            <DocUpload
+                              kegiatanId={aktif}
+                              code={c.code}
+                              doc={{
+                                file_name: rec?.file_name ?? null,
+                                file_size: rec?.file_size ?? null,
+                                status: rec?.status ?? "missing",
+                              }}
+                            />
+                            <DocStatusButton kegiatanId={aktif} code={c.code} status={rec?.status ?? "missing"} />
+                          </>
                         )}
                       </div>
                     </li>

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Award, BadgeCheck, FileCheck2, Send } from "lucide-react";
+import { Award, BadgeCheck, FileCheck2, Printer, Send } from "lucide-react";
 import { requireStaff } from "@/lib/auth";
 import { formatDate, formatNumber } from "@/lib/utils";
 import { EmptyState, PageHeader, SectionCard, StatCard } from "@/components/ui/page";
@@ -136,6 +136,7 @@ export default async function SertifikatPage({
                   <th className="th w-48">No. Sertifikat</th>
                   <th className="th w-20 text-right">Nilai</th>
                   <th className="th w-24">Status</th>
+                  <th className="th w-20 text-right">Cetak</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink-100">
@@ -155,6 +156,19 @@ export default async function SertifikatPage({
                         <td className="td font-mono text-xs">{c?.cert_number ?? "belum diterbitkan"}</td>
                         <td className="td text-right tabular-nums">{formatNumber(s.final_score, 2)}</td>
                         <td className="td"><span className={`badge ${cs.badge}`}>{cs.label}</span></td>
+                        <td className="td text-right">
+                          {c ? (
+                            <Link
+                              href={`/sertifikat/cetak/${c.id}`}
+                              className="btn-ghost !px-2 !py-1 text-xs"
+                              title="Pratinjau & cetak sertifikat"
+                            >
+                              <Printer className="h-3.5 w-3.5" />
+                            </Link>
+                          ) : (
+                            <span className="text-[11px] text-ink-300">—</span>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}

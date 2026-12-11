@@ -1,5 +1,6 @@
 import { LogOut } from "lucide-react";
 import { logout } from "@/app/actions/auth";
+import { NotificationBell, type NotifItem } from "@/components/layout/notification-bell";
 import { ROLE_BADGE, ROLE_LABEL } from "@/lib/constants";
 import type { UserRole } from "@/lib/supabase/types";
 import { initials } from "@/lib/utils";
@@ -8,10 +9,14 @@ export function Topbar({
   fullName,
   email,
   role,
+  notifications = [],
+  unreadCount = 0,
 }: {
   fullName: string;
   email?: string;
   role: UserRole;
+  notifications?: NotifItem[];
+  unreadCount?: number;
 }) {
   return (
     <header className="sticky top-0 z-10 hidden h-16 items-center justify-between border-b border-ink-200 bg-white/90 px-6 backdrop-blur lg:flex">
@@ -24,6 +29,10 @@ export function Topbar({
 
       <div className="flex items-center gap-3">
         <span className={`badge ${ROLE_BADGE[role]}`}>{ROLE_LABEL[role]}</span>
+        <NotificationBell items={notifications} />
+        {unreadCount > 0 && (
+          <span className="sr-only">{unreadCount} notifikasi belum dibaca</span>
+        )}
         <div className="flex items-center gap-2.5 border-l border-ink-200 pl-3">
           <div className="grid h-9 w-9 place-items-center rounded-full bg-pmi-100 text-sm font-semibold text-pmi-700">
             {initials(fullName)}

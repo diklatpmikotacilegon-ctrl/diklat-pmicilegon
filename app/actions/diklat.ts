@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSession, isAdminRole, isStaffRole } from "@/lib/auth";
+import { notify } from "@/lib/notifications";
 
 export type ActionState = { ok?: boolean; message?: string } | null;
 
@@ -26,6 +27,12 @@ export async function updateRegistrationStatus(
   const id = String(formData.get("id"));
   const status = String(formData.get("status"));
 
+  const { data: reg } = await supabase
+    .from("registrations")
+    .select("profile_id, full_name, status")
+    .eq("id", id)
+    .maybeSingle();
+
   const { error } = await supabase
     .from("registrations")
     .update({
@@ -36,6 +43,27 @@ export async function updateRegistrationStatus(
     .eq("id", id);
 
   if (error) return { ok: false, message: error.message };
+
+  const STATUS_TEXT: Record<string, string> = {
+    submitted: "berhasil dikirim dan menunggu verifikasi",
+    verified: "lolos verifikasi administrasi",
+    interview: "dijadwalkan sesi wawancara",
+    accepted: "DITERIMA sebagai peserta Diklat",
+    rejected: "belum dapat diterima pada kegiatan ini",
+    waitlist: "masuk daftar tunggu",
+  };
+
+  if (reg?.profile_id) {
+    await notify(supabase, {
+      recipientId: reg.profile_id,
+      kind: status === "accepted" ? "success" : status === "rejected" ? "danger" : "info",
+      title: status === "accepted" ? "Selamat, Anda diterima!" : "Status pendaftaran diperbarui",
+      body: `Pendaftaran ${reg.full_name} ${STATUS_TEXT[status] ?? `diubah menjadi ${status}`}.`,
+      href: "/sertifikat-saya",
+      entity: "registrations",
+      entityId: id,
+    });
+  }
 
   await supabase.from("audit_logs").insert({
     actor: profile.id,
@@ -148,6 +176,18 @@ export async function setComplianceStatus(
   );
 
   if (error) return { ok: false, message: error.message };
+
+  if (status === "verified") {
+    await notify(supabase, {
+      roleAudience: "admin",
+      kind: "success",
+      title: "Dokumen register terverifikasi",
+      body: `${checklist_code} sudah diverifikasi oleh ${profile.full_name}.`,
+      href: "/dokumen",
+      entity: "compliance_documents",
+    });
+  }
+
   revalidatePath("/dokumen");
   revalidatePath("/dashboard");
   return { ok: true, message: "Status dokumen diperbarui." };
@@ -185,6 +225,17 @@ export async function submitRegister(
 
   if (error) return { ok: false, message: error.message };
   await supabase.from("kegiatan").update({ status: "certifying" }).eq("id", kegiatan_id);
+
+  await notify(supabase, {
+    roleAudience: submitted_to === "pusat" ? "pusat" : "provinsi",
+    kind: "warning",
+    title: "Pengajuan register sertifikat menunggu verifikasi",
+    body: `Diajukan oleh ${profile.full_name}. Mohon diperiksa kelengkapan dokumennya.`,
+    href: "/verifikasi",
+    entity: "register_submissions",
+    entityId: kegiatan_id,
+  });
+
   revalidatePath("/sertifikat");
   revalidatePath("/verifikasi");
   return { ok: true, message: "Register berhasil diajukan." };
@@ -210,6 +261,22 @@ export async function reviewSubmission(
     .eq("id", id);
 
   if (error) return { ok: false, message: error.message };
+
+  await notify(supabase, {
+    roleAudience: "admin",
+    kind: status === "approved" ? "success" : status === "rejected" ? "danger" : "warning",
+    title:
+      status === "approved"
+        ? "Register disetujui verifikator"
+        : status === "rejected"
+          ? "Register ditolak verifikator"
+          : "Register perlu revisi",
+    body: review_notes || `Keputusan: ${status}.`,
+    href: "/verifikasi",
+    entity: "register_submissions",
+    entityId: id,
+  });
+
   revalidatePath("/verifikasi");
   return { ok: true, message: "Keputusan verifikasi tersimpan." };
 }
@@ -246,6 +313,27 @@ export async function issueCertificates(
     .upsert(rows, { onConflict: "registration_id" });
 
   if (upErr) return { ok: false, message: upErr.message };
+
+  // Notifikasi personal ke setiap peserta yang sertifikatnya terbit.
+  const { data: regs } = await supabase
+    .from("registrations")
+    .select("id, profile_id")
+    .in("id", rows.map((r) => r.registration_id));
+
+  const notifRows = (regs ?? [])
+    .filter((r) => r.profile_id)
+    .map((r) => ({
+      recipient_id: r.profile_id,
+      kind: "success" as const,
+      title: "Sertifikat Diklat Anda telah terbit",
+      body: "Buka halaman Sertifikat Saya untuk melihat nomor sertifikat dan PIN verifikasi.",
+      href: "/sertifikat-saya",
+      entity: "certificates",
+    }));
+
+  if (notifRows.length) {
+    await supabase.from("notifications").insert(notifRows);
+  }
 
   await supabase.from("kegiatan").update({ status: "completed" }).eq("id", kegiatan_id);
   revalidatePath("/sertifikat");

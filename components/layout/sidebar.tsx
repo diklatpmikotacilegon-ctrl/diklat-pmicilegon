@@ -12,6 +12,7 @@ import {
   FileText,
   FolderCheck,
   GraduationCap,
+  BellRing,
   LayoutDashboard,
   Menu,
   Settings,
@@ -34,7 +35,10 @@ const VERIF: UserRole[] = ["super_admin", "admin", "provinsi", "pusat"];
 const NAV: { title: string; items: NavItem[] }[] = [
   {
     title: "Ringkasan",
-    items: [{ href: "/dashboard", label: "Dasbor", icon: LayoutDashboard, roles: ALL }],
+    items: [
+      { href: "/dashboard", label: "Dasbor", icon: LayoutDashboard, roles: ALL },
+      { href: "/notifikasi", label: "Notifikasi", icon: BellRing, roles: ALL },
+    ],
   },
   {
     title: "Operasional Diklat",
@@ -72,7 +76,17 @@ const NAV: { title: string; items: NavItem[] }[] = [
   },
 ];
 
-export function Sidebar({ role, fullName, unitName }: { role: UserRole; fullName: string; unitName: string | null }) {
+export function Sidebar({
+  role,
+  fullName,
+  unitName,
+  unreadCount = 0,
+}: {
+  role: UserRole;
+  fullName: string;
+  unitName: string | null;
+  unreadCount?: number;
+}) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
 
@@ -112,7 +126,12 @@ export function Sidebar({ role, fullName, unitName }: { role: UserRole; fullName
                         )}
                       >
                         <item.icon className="h-4 w-4 shrink-0" />
-                        {item.label}
+                        <span className="flex-1">{item.label}</span>
+                        {item.href === "/notifikasi" && unreadCount > 0 && (
+                          <span className="grid h-5 min-w-5 place-items-center rounded-full bg-pmi-500 px-1 text-[10px] font-bold text-white">
+                            {unreadCount > 9 ? "9+" : unreadCount}
+                          </span>
+                        )}
                       </Link>
                     </li>
                   );
@@ -129,7 +148,7 @@ export function Sidebar({ role, fullName, unitName }: { role: UserRole; fullName
           <p className="truncate text-[11px] text-ink-400">{unitName ?? "PMI Kota Cilegon"}</p>
         </div>
         <p className="mt-3 px-1 text-[10px] text-ink-500">
-          SIMDIKLAT v1.0 · {BRAND.merah.toUpperCase()}
+          SIMDIKLAT v1.1 · {BRAND.merah.toUpperCase()}
         </p>
       </div>
     </div>
