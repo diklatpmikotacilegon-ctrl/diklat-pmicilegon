@@ -19,6 +19,21 @@ function safeNext(raw: string) {
 }
 
 /**
+ * Rute tujuan yang dijamin ada.
+ *
+ * Setelah sesi terbentuk, middleware akan mengalihkan `/login` ke `/dashboard`
+ * secara otomatis, dan halaman itu merender konten berbeda menurut peran.
+ * Membatasi tujuan ke daftar tertutup mencegah pengguna terdampar di alamat
+ * yang tidak pernah ada (mis. `/` atau sisa tautan lama di bilah alamat).
+ */
+const TUJUAN_DIIZINKAN = ["/dashboard"] as const;
+
+function tujuanAman(raw: string) {
+  const bersih = safeNext(raw).split("?")[0];
+  return (TUJUAN_DIIZINKAN as readonly string[]).includes(bersih) ? bersih : "/dashboard";
+}
+
+/**
  * Terjemahkan galat Supabase Auth ke bahasa Indonesia.
  *
  * Sebelumnya pesan mentah seperti "Database error querying schema" muncul apa
@@ -78,8 +93,8 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
     return { error: pesanAuth(error.message, error.code) };
   }
 
-  revalidatePath("/", "layout"); // panel diagnostik
-  redirect(safeNext(next));
+  revalidatePath("/", "layout");
+  redirect(tujuanAman(next));
 }
 
 export async function register(_prev: AuthState, formData: FormData): Promise<AuthState> {
@@ -118,7 +133,7 @@ export async function register(_prev: AuthState, formData: FormData): Promise<Au
   }
 
   revalidatePath("/", "layout");
-  redirect("/dashboard");
+  redirect(tujuanAman("/dashboard"));
 }
 
 export async function logout() {
