@@ -1,4 +1,3 @@
-import Image from "next/image";
 import Link from "next/link";
 import { Award, ExternalLink, Printer, QrCode, ShieldCheck } from "lucide-react";
 import { getSession } from "@/lib/auth";
@@ -130,13 +129,13 @@ export default async function SertifikatSayaPage() {
                   {c.pin_number && (
                     <div className="flex items-center gap-3 rounded-xl border border-ink-200 bg-white p-2.5">
                       {qr ? (
-                        <Image
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
                           src={qr}
                           alt={`QR verifikasi ${c.pin_number}`}
                           width={72}
                           height={72}
-                          unoptimized
-                          className="h-18 w-18 rounded-md"
+                          className="h-[72px] w-[72px] rounded-md"
                         />
                       ) : (
                         <div className="grid h-16 w-16 place-items-center rounded-md bg-ink-100">

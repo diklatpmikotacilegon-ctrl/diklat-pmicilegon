@@ -1,4 +1,3 @@
-import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -124,12 +123,12 @@ export default async function CetakSertifikatPage({ params }: { params: Promise<
           <div className="mt-7 flex items-end justify-between gap-6">
             <div className="w-40">
               {qr ? (
-                <Image
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
                   src={qr}
                   alt="QR verifikasi sertifikat"
                   width={140}
                   height={140}
-                  unoptimized
                   className="h-28 w-28 rounded"
                 />
               ) : (
