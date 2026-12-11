@@ -99,6 +99,26 @@ export async function tarikPesertaDariDrive(
     return j !== undefined ? (baris[j] ?? "").trim() : "";
   };
 
+  // Spreadsheet memperlakukan "0812…" dan NIK sebagai angka, sehingga nol di
+  // depan hilang dan NIK bisa berubah jadi notasi ilmiah. Rapikan di sini agar
+  // nomor HP tetap bisa dihubungi dan NIK tetap 16 digit.
+  const rapikanHp = (v: string) => {
+    const digit = v.replace(/[^0-9+]/g, "");
+    if (!digit) return null;
+    if (digit.startsWith("+62")) return "0" + digit.slice(3);
+    if (digit.startsWith("62")) return "0" + digit.slice(2);
+    if (/^8\d{7,12}$/.test(digit)) return "0" + digit;
+    return digit;
+  };
+  const rapikanNik = (v: string) => {
+    const digit = v.replace(/\D/g, "");
+    // Notasi ilmiah (3.67101010101000E+15) tidak bisa dipulihkan. Nilai
+    // seperti itu dipakai hanya bila tidak mengandung "E": lebih baik
+    // mencocokkan lewat nama daripada menimpa peserta yang salah.
+    if (!digit || /e\+/i.test(v)) return null;
+    return digit;
+  };
+
   const dataBaris = pilih.baris.slice(header.indeks + 1).filter((b) => ambil(b, "nama").length >= 2);
   if (dataBaris.length === 0) {
     return { ok: false, pesan: `Lembar “${pilih.nama}” tidak memuat satu pun peserta.` };
@@ -118,7 +138,7 @@ export async function tarikPesertaDariDrive(
 
   for (const b of dataBaris) {
     const nama = ambil(b, "nama");
-    const nik = ambil(b, "nik") || null;
+    const nik = rapikanNik(ambil(b, "nik"));
     const cocok = (nik ? perNik.get(nik) : undefined) ?? perNama.get(nama.toLowerCase());
     const gender = /^(p|perempuan|wanita|f)$/i.test(ambil(b, "kelamin")) ? "P" : /^(l|laki|pria|m)$/i.test(ambil(b, "kelamin")) ? "L" : null;
 
@@ -126,7 +146,7 @@ export async function tarikPesertaDariDrive(
       full_name: nama,
       nik,
       gender,
-      phone: ambil(b, "hp") || null,
+      phone: rapikanHp(ambil(b, "hp")),
       email: ambil(b, "email") || null,
       institution: ambil(b, "instansi") || null,
       address: ambil(b, "alamat") || null,
