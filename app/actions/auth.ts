@@ -41,8 +41,7 @@ function pesanAuth(message: string, code?: string) {
   ) {
     return (
       "Layanan autentikasi sedang bermasalah, bukan akun Anda. " +
-      "Silakan coba lagi beberapa saat lagi; bila tetap gagal hubungi administrator. " +
-      `[detail: ${message}${code ? ` / ${code}` : ""}]`
+      "Silakan coba lagi beberapa saat lagi; bila tetap gagal hubungi administrator."
     );
   }
 

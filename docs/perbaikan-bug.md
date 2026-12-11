@@ -205,3 +205,56 @@ ketika `profiles.full_name` bernilai NULL.
 **Verifikasi.** `tsc` 0 galat, `eslint .` 0 galat, `next build` lulus, dan lima
 rute inti (`/dashboard`, `/notifikasi`, `/dokumen`, `/pengguna`, `/kegiatan`)
 merespons 200 tanpa memuat layar galat.
+
+## 16. Login selalu gagal: "Database error querying schema"
+
+**Gejala.** Setiap percobaan login di produksi berakhir dengan pesan ramah
+"Layanan autentikasi sedang bermasalah, bukan akun Anda…" dan, setelah detail
+diagnostik sementara dipasang, terlihat galat asli dari Supabase Auth:
+`Database error querying schema` (HTTP 500, tanpa kode). Tidak pernah ada satu
+pun sesi atau refresh token terbentuk.
+
+**Cara membuktikan (bukan menebak).** Kredensial dan skema diperiksa satu per
+satu dan semuanya bersih: 24 foreign key utuh, 31 indeks valid, ACL tabel dan
+kolom lengkap, RLS aktif tanpa `FORCE`, trigger `handle_new_user` hanya
+INSERT. Query login yang sama dijalankan manual sebagai `postgres` dan
+mengembalikan baris admin dengan benar.
+
+Dua eksperimen mempersempit penyebabnya:
+
+1. **Login dengan sandi salah** juga menghasilkan 500 yang sama, padahal
+   seharusnya `400 invalid_credentials`. Artinya kegagalan terjadi **sebelum**
+   verifikasi sandi — bukan soal sandi atau hash.
+2. `pg_stat_statements` menunjukkan `SELECT users.* … FROM users` **berhasil
+   dieksekusi dan mengembalikan baris** (calls dan rows sama-sama bertambah
+   setiap percobaan), tetapi query pemuatan relasi `identities`/`factors`
+   tidak pernah menyusul. Jadi barisnya terbaca, lalu **gagal dipindai**.
+
+**Akar masalah.** Struct `User` di GoTrue mendeklarasikan beberapa kolom
+sebagai `string`/`int` biasa (bukan pointer maupun `NullString`):
+`confirmation_token`, `recovery_token`, `email_change_token_new`,
+`email_change`, `phone_change`, `phone_change_token`, `reauthentication_token`,
+dan `email_change_confirm_status`. Baris akun demo memiliki **NULL** pada
+kolom-kolom itu. Saat sqlx memindai baris, NULL tidak bisa masuk ke `string`,
+`First()` mengembalikan galat, dan `FindUserByEmailAndAudience` meneruskannya.
+GoTrue membungkusnya menjadi "Database error querying schema" — pesan yang
+menyesatkan, karena skemanya sendiri sehat.
+
+Inilah sebabnya seluruh pemeriksaan skema, hak akses, dan RLS selalu tampak
+bersih: yang bermasalah bukan struktur, melainkan **isi sel**.
+
+**Perbaikan.** Migrasi `0009_fix_auth_token_columns.sql` mengisi kolom-kolom
+tersebut dengan nilai kosong ('' untuk teks, 0 untuk angka) — persis nilai
+yang ditulis GoTrue saat membuat user lewat alur normal. Idempoten dan
+menyertakan blok verifikasi yang menggagalkan migrasi bila masih ada NULL.
+
+**Hasil.** Login berhasil untuk ketiga akun demo (`admin@`, `pelatih@`,
+`relawan@diklatpmi.test`) dan mengembalikan sesi dengan `expiresAt`. Uji
+negatif juga benar: sandi salah kini menghasilkan `400 invalid_credentials`,
+bukan 500 lagi.
+
+**Pelajaran.** Pesan `Database error querying schema` dari GoTrue berarti
+"query gagal", bukan "skema salah". Urutan diagnosis yang efektif: cek apakah
+sandi salah juga 500 (memisahkan kegagalan sebelum/sesudah verifikasi), lalu
+pakai `pg_stat_statements` untuk melihat query mana yang benar-benar berjalan
+dan berapa baris yang dikembalikan.
