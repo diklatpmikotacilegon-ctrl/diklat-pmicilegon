@@ -5,8 +5,9 @@ import { requireAdmin, requireStaff } from "@/lib/auth";
 import type { ActionState } from "@/app/actions/diklat";
 
 import { siapkanFolderDrive } from "@/lib/drive/siapkan";
-import { daftarAnak, driveSiap, tulisCsvKeDrive } from "@/lib/drive/google";
+import { driveSiap } from "@/lib/drive/google";
 import { tarikPesertaDariDrive } from "@/lib/drive/tarik";
+import { cerminkanPeserta } from "@/lib/drive/cermin";
 
 const ID_FOLDER = /^[A-Za-z0-9_-]{10,}$/;
 const URL_FOLDER = /^https:\/\/drive\.google\.com\/(drive\/)?folders\/([A-Za-z0-9_-]{10,})/;
@@ -173,11 +174,10 @@ export async function tarikPesertaDrive(_prev: ActionState, fd: FormData): Promi
 }
 
 /**
- * Cermin daftar peserta ke Drive sebagai CSV.
+ * Cermin daftar peserta ke Drive sebagai CSV (aksi admin).
  *
- * Menulis ulang file `peserta-sistem.csv` di subfolder ADM sehingga panitia
- * yang membuka Drive melihat data yang sama dengan sistem, tanpa harus
- * menekan ekspor mana pun.
+ * Inti penulisan ada di `lib/drive/cermin.ts` sehingga aksi lain (ubah status
+ * peserta) memakai jalur yang sama.
  */
 export async function cerminPesertaDrive(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase } = await requireAdmin();
@@ -187,58 +187,14 @@ export async function cerminPesertaDrive(_prev: ActionState, fd: FormData): Prom
     return { ok: false, message: "Kredensial Google Drive belum dipasang; cermin ke Drive belum bisa ditulis." };
   }
 
-  const { data: keg } = await supabase
-    .from("kegiatan")
-    .select("drive_folder_id")
-    .eq("id", kegiatanId)
-    .maybeSingle();
-  if (!keg?.drive_folder_id) return { ok: false, message: "Folder Drive kegiatan belum ditautkan." };
-
-  // Subfolder ADM: cari berdasarkan nama, buat bila tidak ada.
-  const sub = await daftarAnak(keg.drive_folder_id);
-  const adm = sub.find((f) => f.mimeType === "application/vnd.google-apps.folder" && /adm/i.test(f.name));
-  const induk = adm?.id ?? keg.drive_folder_id;
-
-  const { data: regs } = await supabase
+  const { count } = await supabase
     .from("registrations")
-    .select("reg_no, full_name, nik, gender, phone, email, institution, status")
-    .eq("kegiatan_id", kegiatanId)
-    .order("reg_no");
+    .select("id", { count: "exact", head: true })
+    .eq("kegiatan_id", kegiatanId);
 
-  const sel = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const csv = [
-    ["NO REG", "NAMA", "NIK", "L/P", "HP", "EMAIL", "INSTANSI", "STATUS"].join(","),
-    ...((regs ?? []) as unknown as Record<string, unknown>[]).map((r) =>
-      [r.reg_no, r.full_name, r.nik, r.gender, r.phone, r.email, r.institution, r.status].map(sel).join(",")
-    ),
-  ].join("\r\n");
-
-  const { data: ada } = await supabase
-    .from("kegiatan_drive_files")
-    .select("file_id")
-    .eq("kegiatan_id", kegiatanId)
-    .eq("kunci", "peserta_sistem")
-    .maybeSingle();
-
-  const hasil = await tulisCsvKeDrive({
-    fileId: ada?.file_id ?? null,
-    nama: "peserta-sistem.csv",
-    indukId: induk,
-    csv: "\uFEFF" + csv,
-  });
-
-  await supabase.from("kegiatan_drive_files").upsert(
-    {
-      kegiatan_id: kegiatanId,
-      kunci: "peserta_sistem",
-      nama: "peserta-sistem.csv",
-      subfolder: "adm",
-      file_id: hasil.id,
-      web_view_link: hasil.webViewLink ?? null,
-    } as never,
-    { onConflict: "kegiatan_id,kunci" }
-  );
+  const ok = await cerminkanPeserta(supabase, kegiatanId);
+  if (!ok) return { ok: false, message: "Folder Drive kegiatan belum ditautkan." };
 
   revalidatePath(`/kegiatan/${kegiatanId}`);
-  return { ok: true, message: `Cermin peserta ditulis ke Drive (${(regs ?? []).length} baris).` };
+  return { ok: true, message: `Cermin peserta ditulis ke Drive (${count ?? 0} baris).` };
 }

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { siapkanFolderDrive } from "@/lib/drive/siapkan";
+import { cerminkanNilai, cerminkanPeserta } from "@/lib/drive/cermin";
 import { getSession, isAdminRole, isStaffRole, isVerifierRole } from "@/lib/auth";
 import { notify } from "@/lib/notifications";
 import type { RegistrationStatus } from "@/lib/supabase/types";
@@ -55,7 +56,7 @@ export async function updateRegistrationStatus(
 
   const { data: reg } = await supabase
     .from("registrations")
-    .select("profile_id, full_name, status")
+    .select("profile_id, full_name, status, kegiatan_id")
     .eq("id", id)
     .maybeSingle();
 
@@ -91,6 +92,9 @@ export async function updateRegistrationStatus(
     entity_id: id,
     detail: { status },
   });
+
+  // Perubahan status langsung terlihat oleh panitia yang membuka Drive.
+  await cerminkanPeserta(supabase, reg.kegiatan_id).catch(() => null);
 
   revalidatePath("/peserta");
   revalidatePath("/kegiatan");
@@ -209,9 +213,19 @@ export async function computeScores(
   const { data, error } = await supabase.rpc("compute_final_scores", { p_kegiatan_id: kegiatan_id });
   if (error) return { ok: false, message: error.message };
 
+  // Cermin ke Drive agar berkas di folder kegiatan ikut mutakhir. Kegagalan
+  // Drive tidak menggagalkan perhitungan nilai yang sudah tersimpan.
+  let catatan = "";
+  try {
+    const ok = await cerminkanNilai(supabase, kegiatan_id);
+    if (ok) catatan = " Nilai juga dicermin ke Drive.";
+  } catch {
+    catatan = " (Cermin Drive gagal — nilai tetap tersimpan di sistem.)";
+  }
+
   revalidatePath("/nilai");
   revalidatePath("/dashboard");
-  return { ok: true, message: `Nilai akhir dihitung untuk ${data} peserta.` };
+  return { ok: true, message: `Nilai akhir dihitung untuk ${data} peserta.${catatan}` };
 }
 
 export async function setComplianceStatus(
