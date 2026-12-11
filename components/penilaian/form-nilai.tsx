@@ -205,7 +205,9 @@ export function FormNilai({
             <span className="label">Level pertemuan</span>
             <input className="input" name="level" placeholder="mis. Hari-1 / Kelas Dasar" />
             <span className="mt-1 block text-[10px] text-ink-400">
-              Template KAP mencatat KAP per hari; isi agar tabulasi tidak tertukar antar hari.
+              {mode === "kap"
+                ? "Template KAP mencatat KAP per hari; isi agar tabulasi tidak tertukar antar hari."
+                : "Opsional — dipakai sebagai catatan pada riwayat nilai."}
             </span>
           </label>
           <label className="block">

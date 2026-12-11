@@ -176,10 +176,15 @@ export function FormEvaluasi({
         )}
       </div>
 
-      {kolomPelatih && trainers?.length ? (
+      {kolomPelatih ? (
         <label className="block">
           <span className="label">Materi yang dinilai</span>
-          <input className="input" value={materi} onChange={(e) => setMateri(e.target.value)} placeholder="mis. PMI & Kepalangmerahan" />
+          <input
+            className="input"
+            value={materi}
+            onChange={(e) => setMateri(e.target.value)}
+            placeholder="mis. PMI & Kepalangmerahan"
+          />
         </label>
       ) : null}
 

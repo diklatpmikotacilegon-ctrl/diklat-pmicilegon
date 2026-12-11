@@ -148,6 +148,19 @@ export default async function InputNilaiPage({ params }: { params: Promise<{ tok
                 <div className="border-t border-ink-100 pt-6">
                   <FormEvaluasi
                     kegiatanId={k.kegiatan_id}
+                    formType="harian_pelatih"
+                    hariKe={1}
+                    tanggal={hariIni}
+                    kolomPelatih
+                    simpan={async (payload) => {
+                      "use server";
+                      return simpanLewatToken(token, peserta[0].id, "akhir", payload);
+                    }}
+                  />
+                </div>
+                <div className="border-t border-ink-100 pt-6">
+                  <FormEvaluasi
+                    kegiatanId={k.kegiatan_id}
                     formType="akhir"
                     tanggal={hariIni}
                     simpan={async (payload) => {
