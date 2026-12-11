@@ -339,4 +339,5 @@ data demo, atau tautkan 15 registrasi itu ke profil peserta demo.
 | 21 | Tinggi | Nilai baru tidak muncul di Nilai Akhir sampai tombol "Hitung" ditekan | `finalize_registration_score(uuid)` dipanggil setiap kali nilai disimpan/dihapus (staf maupun token); `compute_final_scores` memakai fungsi yang sama.
 | 22 | Sedang | `material_code` NULL membuat tes harian berulang | Ditulis sebagai string kosong agar UNIQUE `(registration_id, kind, material_code, date)` berlaku.
 | 23 | Sedang | `harian` dan `akhir` ditolak `task_write_scores` | Keduanya ditambahkan (`daily` untuk tes harian, tabel `evaluations` untuk `akhir`).
-| 24 | Ringan | Logo masih placeholder SVG | Memakai `PMIlogo.png` dari Google Drive (`1J5-rHardiXeC7n3Mt6u5VO9-B-9tRdHz`), dipangkas persegi → `public/brand/pmi-logo.png`; dipakai di sidebar, login, dan ikon situs.
+| 24 | Ringan | Logo masih placeholder SVG | Memakai `PMIlogo.png` dari Google Drive (`1J5-rHardiXeC7n3Mt6u5VO9-B-9tRdHz`), dipangkas persegi → `public/brand/pmi-logo.png`; dipakai di sidebar, login, sertifikat, dan ikon situs.
+| 25 | Sedang | `/_next/image` menjawab 500 sehingga logo hilang di produksi | `Logo` memakai `<img>` langsung ke `/brand/pmi-logo.png` (46 KB, maksimal 56 px) — tidak lewat pengoptimal gambar.
