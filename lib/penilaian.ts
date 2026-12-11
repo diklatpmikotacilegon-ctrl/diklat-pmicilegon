@@ -9,6 +9,44 @@
 
 export type JenisPenilaian = "kap" | "pretest" | "posttest" | "harian" | "simulasi" | "sikap" | "akhir";
 
+/**
+ * Cakupan yang boleh dipilih saat membuat tugas ber-token.
+ * "semua" berarti seluruh jenis. Daftar ini dipakai BERSAMA oleh
+ * panel pembuatan tugas dan validasi server (`buatTugasNilai`) supaya
+ * pilihan di form tidak pernah ditolak oleh validasinya sendiri.
+ *
+ * Catatan: JANGAN memakai `PREFIX_FORM` di sini — itu kode butir evaluasi
+ * (harian_umum/harian_pelatih/akhir/perilaku), bukan cakupan tugas.
+ */
+export const SCOPE_TUGAS = [
+  "kap",
+  "pretest",
+  "posttest",
+  "harian",
+  "simulasi",
+  "sikap",
+  "akhir",
+  "semua",
+] as const;
+
+export type ScopeTugas = (typeof SCOPE_TUGAS)[number];
+
+export function isScopeTugas(nilai: string): nilai is ScopeTugas {
+  return (SCOPE_TUGAS as readonly string[]).includes(nilai);
+}
+
+/** Label dropdown cakupan tugas. */
+export const SCOPE_LABEL: Record<ScopeTugas, string> = {
+  kap: "Nilai KAP (pengetahuan, sikap, keterampilan)",
+  pretest: "Pre Test",
+  posttest: "Post Test",
+  harian: "Tes Materi Harian",
+  simulasi: "Nilai Simulasi",
+  sikap: "Skor Sikap Harian",
+  akhir: "Evaluasi Harian & Evaluasi Akhir",
+  semua: "Semua jenis penilaian",
+};
+
 export const JENIS_LABEL: Record<JenisPenilaian, string> = {
   kap: "Nilai KAP (Pengetahuan, Sikap, Keterampilan)",
   pretest: "Pre Test",

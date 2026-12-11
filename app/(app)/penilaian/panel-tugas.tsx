@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Ban, Copy, Link2, Plus, Trash2 } from "lucide-react";
 import { buatTugasNilai, cabutTugas, hapusTugas, type TugasRingkas } from "@/app/actions/penilaian";
-import { JENIS_LABEL, type JenisPenilaian } from "@/lib/penilaian";
+import { JENIS_LABEL, SCOPE_LABEL, SCOPE_TUGAS, type JenisPenilaian } from "@/lib/penilaian";
 
 /** Format ringkas jam WIB, mis. "12 Des, 08.00". */
 function waktuPendek(iso: string) {
@@ -17,7 +17,7 @@ function waktuPendek(iso: string) {
   });
 }
 
-const SCOPE = ["kap", "pretest", "posttest", "harian", "simulasi", "sikap", "akhir", "semua"] as const;
+const SCOPE = SCOPE_TUGAS;
 
 export function PanelTugas({
   kegiatanId,
@@ -119,7 +119,7 @@ export function PanelTugas({
             <select className="input" name="scope" defaultValue="kap">
               {SCOPE.map((s) => (
                 <option key={s} value={s}>
-                  {s === "semua" ? "Semua jenis" : JENIS_LABEL[s]}
+                  {SCOPE_LABEL[s]}
                 </option>
               ))}
             </select>

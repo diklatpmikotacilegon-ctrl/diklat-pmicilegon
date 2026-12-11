@@ -4,7 +4,14 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin, requireStaff } from "@/lib/auth";
 import { dariDatetimeLokalWib, formatDateTimeWib } from "@/lib/utils";
 import type { ActionState } from "@/app/actions/diklat";
-import { JUMLAH_BUTIR, PREFIX_FORM, bacaKodeButir, type FormEvaluasiBaku, type JenisPenilaian } from "@/lib/penilaian";
+import {
+  JUMLAH_BUTIR,
+  PREFIX_FORM,
+  bacaKodeButir,
+  isScopeTugas,
+  type FormEvaluasiBaku,
+  type JenisPenilaian,
+} from "@/lib/penilaian";
 
 const ANGKA = (v: unknown) => {
   const n = Number(v);
@@ -282,7 +289,7 @@ export async function buatTugasNilai(
 
   if (!kegiatan) return { ok: false, message: "Kegiatan tidak dikenal." };
   if (!nama) return { ok: false, message: "Nama penginput wajib diisi." };
-  if (!(scope in PREFIX_FORM) && scope !== "semua" && scope !== "pretest" && scope !== "posttest" && scope !== "harian" && scope !== "simulasi") {
+  if (!isScopeTugas(scope)) {
     return { ok: false, message: "Jenis penilaian tidak dikenal." };
   }
 
