@@ -38,7 +38,7 @@ export async function GET(request: Request) {
   // mode=signup: mendaftarkan email baru sekali pakai. Dipakai hanya untuk
   // membedakan kegagalan pada jalur BACA (login) vs TULIS (insert user).
   if (mode === "signup") {
-    const probe = `probe+${Date.now()}@diklatpmi.test`;
+    const probe = `probe${Date.now()}@diklatpmi.test`;
     const { data: sData, error: sErr } = await supabase.auth.signUp({
       email: probe,
       password: "ProbeSementara123!",
