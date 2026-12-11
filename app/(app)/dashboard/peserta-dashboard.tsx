@@ -10,9 +10,13 @@ export async function PesertaDashboard({
   fullName,
 }: {
   profileId: string;
-  fullName: string;
+  fullName?: string | null;
 }) {
   const supabase = await createClient();
+  // `full_name` di tabel profiles boleh NULL. Sebelumnya `fullName.split(" ")`
+  // melempar "Cannot read properties of null" dan menggagalkan seluruh dasbor
+  // peserta (terbukti lewat reproduksi produksi lokal).
+  const nama = (fullName ?? "").trim() || "Relawan";
 
   const { data: regs } = await supabase
     .from("registrations")
@@ -42,7 +46,7 @@ export async function PesertaDashboard({
     <div className="space-y-6">
       <PageHeader
         eyebrow="Dasbor Peserta"
-        title={`Halo, ${fullName.split(" ")[0]}`}
+        title={`Halo, ${nama.split(" ")[0]}`}
         description="Pantau status pendaftaran Diklat, capaian nilai KAP, dan sertifikat Anda."
       >
         <Link href="/kegiatan" className="btn-primary">

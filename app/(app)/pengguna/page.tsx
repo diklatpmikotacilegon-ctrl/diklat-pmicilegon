@@ -62,8 +62,8 @@ export default async function PenggunaPage() {
                       <p className="text-ink-400">{p.organization_name ?? ""}</p>
                     </td>
                     <td className="td">
-                      <span className={`badge ${ROLE_BADGE[p.role as UserRole]}`}>
-                        {ROLE_LABEL[p.role as UserRole]}
+                      <span className={`badge ${ROLE_BADGE[p.role as UserRole] ?? "bg-ink-100 text-ink-700"}`}>
+                        {ROLE_LABEL[p.role as UserRole] ?? p.role ?? "Tanpa peran"}
                       </span>
                     </td>
                     <td className="td text-xs text-ink-500">{formatDateShort(p.created_at)}</td>

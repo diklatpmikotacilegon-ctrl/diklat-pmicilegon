@@ -19,7 +19,11 @@ export type NotifItem = {
 };
 
 function timeAgo(iso: string) {
-  const diff = Date.now() - new Date(iso).getTime();
+  const t = new Date(iso).getTime();
+  // Tanggal tidak valid (null/"" dari DB) sebelumnya menghasilkan "Invalid Date"
+  // yang tercetak apa adanya ke pengguna.
+  if (Number.isNaN(t)) return "—";
+  const diff = Date.now() - t;
   const m = Math.floor(diff / 60000);
   if (m < 1) return "baru saja";
   if (m < 60) return `${m} menit lalu`;

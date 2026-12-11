@@ -91,7 +91,7 @@ export default async function DokumenPage({
               <ul className="divide-y divide-ink-100">
                 {items.map((c) => {
                   const rec = statusByCode.get(c.code);
-                  const meta = STATUS_META[rec?.status ?? "missing"];
+                  const meta = STATUS_META[rec?.status as keyof typeof STATUS_META] ?? STATUS_META.missing;
                   return (
                     <li key={c.code} className="flex items-center justify-between gap-3 px-5 py-3">
                       <div className="flex min-w-0 items-start gap-3">

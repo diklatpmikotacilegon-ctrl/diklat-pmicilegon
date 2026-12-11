@@ -28,18 +28,26 @@ export async function getSession(): Promise<Session> {
 
   if (!user) redirect("/login");
 
+  // Jangan bergantung pada satu baris: bila RLS/networking menyebabkan error,
+  // `.single()` mengembalikan data null tanpa melempar; pakai fallback profil
+  // di bawah agar layout tetap bisa dirender (galat hanya kehilangan detail,
+  // bukan menggagalkan seluruh aplikasi).
   const { data: profile } = await supabase
     .from("profiles")
     .select("*")
     .eq("id", user.id)
-    .single();
+    .maybeSingle();
+
+  const meta = (user.user_metadata ?? {}) as { full_name?: unknown; role?: unknown };
+  const namaMeta = typeof meta.full_name === "string" ? meta.full_name.trim() : "";
+  const roleMeta = typeof meta.role === "string" && meta.role.trim() ? meta.role.trim() : "peserta";
 
   const fallback: Profile = {
     id: user.id,
     email: user.email ?? null,
-    full_name: (user.user_metadata?.full_name as string) ?? user.email ?? "Pengguna",
+    full_name: namaMeta || user.email || "Pengguna",
     phone: null,
-    role: ((user.user_metadata?.role as UserRole) ?? "peserta") as UserRole,
+    role: roleMeta as UserRole,
     organization_id: null,
     unit_id: null,
     avatar_url: null,
@@ -48,7 +56,11 @@ export async function getSession(): Promise<Session> {
     updated_at: new Date().toISOString(),
   };
 
-  return { supabase, user: { id: user.id, email: user.email }, profile: (profile as Profile | null) ?? fallback };
+  return {
+    supabase,
+    user: { id: user.id, email: user.email },
+    profile: (profile as Profile | null) ?? fallback,
+  };
 }
 
 export function isStaffRole(role: UserRole) {

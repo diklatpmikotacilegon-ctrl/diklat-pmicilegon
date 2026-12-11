@@ -159,3 +159,49 @@ angkanya sama sehingga tidak terlihat).
 Backend masih belum punya halaman `/cek-sertifikat` bercookie dan sandbox tidak
 dapat menjangkau `*.supabase.co`, sehingga uji dengan sesi login harus dilakukan
 manual di produksi.
+
+## 15. Dasbor gagal total setelah login ("Aplikasi gagal dimuat")
+
+**Gejala.** Setelah kredensial benar, aplikasi tidak pernah sampai ke dasbor;
+yang tampil layar `global-error` — "Aplikasi gagal dimuat / Terjadi kesalahan
+tak terduga".
+
+**Diagnosis.** Teks itu hanya ada di `app/global-error.tsx`, dan berkas tersebut
+hanya dipakai bila **layout** gagal dirender. Dua penyebab struktural ditemukan:
+
+1. `app/(app)/error.tsx` berada **di dalam** `app/(app)/layout.tsx`, sehingga
+   kegagalan layout itu tidak tertangkap boundary mana pun dan langsung jatuh ke
+   `global-error` — layar tanpa petunjuk dan tanpa jalan pulih.
+2. `app/(app)/layout.tsx` tidak menjaga query pelengkapnya (nama unit dan
+   notifikasi). Satu lemparan saja di sana mematikan seluruh cangkang aplikasi.
+
+**Reproduksi (bukan dugaan).** Next 15.5.29 dijalankan lokal — dev dan build
+produksi — dengan server Supabase tiruan (GoTrue + PostgREST) dan cookie sesi
+yang sah, lalu tiap skenario kegagalan diuji. Hasil A/B pada cangkang layout:
+
+| Skenario | Sebelum | Sesudah |
+|---|---|---|
+| Normal | Render | Render |
+| Query `units` melempar | **Layout gagal** | Render |
+| Query `notifications` melempar | **Layout gagal** | Render |
+| Keduanya melempar | **Layout gagal** | Render |
+
+Dari reproduksi yang sama juga tertangkap bug laten lain: `fullName.split(" ")`
+di `peserta-dashboard.tsx` melempar `TypeError: Cannot read properties of null`
+ketika `profiles.full_name` bernilai NULL.
+
+**Perbaikan.**
+
+| Berkas | Perubahan |
+|---|---|
+| `app/error.tsx` (baru) | Boundary di akar segmen; kini membungkus `(app)/layout.tsx`. Terbukti: chunk `app/error` ikut dimuat saat layout gagal (sebelumnya hanya `global-error`). |
+| `app/(app)/layout.tsx` | Query unit & notifikasi dibungkus `try/catch` dengan `console.error`; kegagalan hanya menghilangkan detail, bukan layar. |
+| `lib/auth.ts` | `single()` → `maybeSingle()`; fallback profil tahan `null`/string kosong. |
+| `app/(app)/dashboard/peserta-dashboard.tsx` | `fullName` dibuat opsional; cadangan "Relawan" (uji: `null` dan `""` lulus). |
+| `app/(app)/dokumen/page.tsx` | `STATUS_META[...] ?? STATUS_META.missing`. |
+| `app/(app)/pengguna/page.tsx`, `components/layout/topbar.tsx` | `ROLE_BADGE`/`ROLE_LABEL` diberi fallback. |
+| `components/layout/notification-bell.tsx` | `timeAgo` menangani tanggal tidak valid. |
+
+**Verifikasi.** `tsc` 0 galat, `eslint .` 0 galat, `next build` lulus, dan lima
+rute inti (`/dashboard`, `/notifikasi`, `/dokumen`, `/pengguna`, `/kegiatan`)
+merespons 200 tanpa memuat layar galat.

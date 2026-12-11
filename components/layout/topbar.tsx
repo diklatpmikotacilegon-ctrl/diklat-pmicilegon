@@ -28,7 +28,9 @@ export function Topbar({
       </div>
 
       <div className="flex items-center gap-3">
-        <span className={`badge ${ROLE_BADGE[role]}`}>{ROLE_LABEL[role]}</span>
+        <span className={`badge ${ROLE_BADGE[role] ?? "bg-ink-100 text-ink-700"}`}>
+          {ROLE_LABEL[role] ?? role ?? "Tanpa peran"}
+        </span>
         <NotificationBell items={notifications} />
         {unreadCount > 0 && (
           <span className="sr-only">{unreadCount} notifikasi belum dibaca</span>
