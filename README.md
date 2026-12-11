@@ -19,7 +19,7 @@ dan laporan pelaksanaan).
 | Sertifikat & Register | PIN, nomor sertifikat, pengajuan register Provinsi/Pusat |
 | Kelengkapan Dokumen | 24 dokumen wajib register dengan status unggah/verifikasi |
 | Verifikasi | Alur berjenjang Kota → Provinsi Banten → Badiklat Pusat |
-| Laporan | Draft laporan panitia/pelatih/notulensi sesuai kerangka resmi |
+| Laporan | Draft laporan panitia/pelatih/notulensi sesuai kerangka resmi + unduh Word (.docx) |
 | Pengguna & Peran | 6 peran dengan matriks hak akses |
 | Publik | Cek sertifikat berdasarkan PIN (`/cek-sertifikat`) + API |
 
@@ -110,6 +110,23 @@ SUPABASE_SERVICE_ROLE_KEY=
   lembar sertifikat A4 landscape siap cetak/PDF dengan QR yang menuju
   `/cek-sertifikat?pin=…`. Staf bisa membuka semua sertifikat; peserta hanya
   sertifikat miliknya.
+- **Ekspor laporan ke Word (.docx)** — setiap laporan di `/laporan` punya tombol
+  **Unduh Word** (`GET /api/laporan/[id]/docx`). Dokumen mengikuti tata letak
+  laporan resmi PMI: A4, Times New Roman 12pt, spasi 1,5, kop berwarna, nomor
+  halaman "Halaman X dari Y", daftar isi otomatis, dan blok tanda tangan.
+
+  Sekitar 60% isi terisi otomatis dari database: identitas kegiatan, jadwal &
+  JPL per sesi, daftar fasilitator, rekap kehadiran, rekap asal peserta, nilai
+  KAP & nilai akhir, ringkasan kelulusan, daftar sertifikat + PIN, serta 24 item
+  kelengkapan dokumen. Panitia hanya menulis 9 bagian naratif.
+
+  Jenis **notulen** otomatis lebih ringkas (tanpa tabel nilai lengkap dan tanpa
+  lampiran). Data kosong ditampilkan sebagai "—", bukan error.
+
+  Batasan: hanya staf (admin/pelatih) yang dapat mengunduh, karena dokumen
+  memuat nilai dan data pribadi peserta.
+
+  Rincian estimasi & keputusan cakupan: `docs/penilaian-ekspor-laporan.md`.
 
 ## Deploy
 

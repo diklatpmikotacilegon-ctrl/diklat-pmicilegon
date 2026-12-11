@@ -3,6 +3,7 @@ import { requireStaff } from "@/lib/auth";
 import { formatDate } from "@/lib/utils";
 import { EmptyState, PageHeader, SectionCard, StatCard } from "@/components/ui/page";
 import { ReportForm } from "./report-form";
+import { UnduhDocxButton } from "./unduh-docx";
 
 export const metadata = { title: "Laporan Diklat" };
 
@@ -55,17 +56,20 @@ export default async function LaporanPage({
                         Tipe: <span className="capitalize">{r.type}</span> · {formatDate(r.created_at)}
                       </p>
                     </div>
-                    <span
-                      className={`badge ${
-                        r.status === "approved"
-                          ? "bg-emerald-100 text-emerald-700"
-                          : r.status === "submitted"
-                            ? "bg-sky-100 text-sky-700"
-                            : "bg-ink-100 text-ink-600"
-                      }`}
-                    >
-                      {r.status}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <UnduhDocxButton reportId={r.id} />
+                      <span
+                        className={`badge ${
+                          r.status === "approved"
+                            ? "bg-emerald-100 text-emerald-700"
+                            : r.status === "submitted"
+                              ? "bg-sky-100 text-sky-700"
+                              : "bg-ink-100 text-ink-600"
+                        }`}
+                      >
+                        {r.status}
+                      </span>
+                    </div>
                   </div>
                   <dl className="mt-3 grid gap-x-6 gap-y-1.5 text-xs sm:grid-cols-2">
                     {Object.entries(sections)
