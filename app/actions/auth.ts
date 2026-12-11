@@ -41,7 +41,8 @@ function pesanAuth(message: string, code?: string) {
   ) {
     return (
       "Layanan autentikasi sedang bermasalah, bukan akun Anda. " +
-      "Silakan coba lagi beberapa saat lagi; bila tetap gagal hubungi administrator."
+      "Silakan coba lagi beberapa saat lagi; bila tetap gagal hubungi administrator. " +
+      `[detail: ${message}${code ? ` / ${code}` : ""}]`
     );
   }
 
@@ -78,7 +79,7 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
     return { error: pesanAuth(error.message, error.code) };
   }
 
-  revalidatePath("/", "layout");
+  revalidatePath("/", "layout"); // panel diagnostik
   redirect(safeNext(next));
 }
 
