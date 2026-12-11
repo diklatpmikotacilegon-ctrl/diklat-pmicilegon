@@ -28,7 +28,17 @@ import type { UserRole } from "@/lib/supabase/types";
 type NavItem = { href: string; label: string; icon: typeof LayoutDashboard; roles: UserRole[] };
 
 const ALL: UserRole[] = ["super_admin", "admin", "provinsi", "pusat", "pelatih", "peserta"];
-const STAFF: UserRole[] = ["super_admin", "admin", "pelatih"];
+
+/**
+ * Peran "staf" harus SAMA PERSIS dengan `STAFF_ROLES` di `lib/auth.ts`.
+ *
+ * Sebelumnya daftar ini hanya berisi super_admin/admin/pelatih, padahal
+ * `requireStaff()` juga mengizinkan provinsi dan pusat. Akibatnya pengguna
+ * provinsi/pusat berhak membuka halaman Peserta, Nilai, Dokumen, Evaluasi,
+ * dan Laporan, tetapi menunya tidak pernah muncul — mereka hanya melihat
+ * sebagian aplikasi.
+ */
+const STAFF: UserRole[] = ["super_admin", "admin", "provinsi", "pusat", "pelatih"];
 const ADMIN: UserRole[] = ["super_admin", "admin"];
 const VERIF: UserRole[] = ["super_admin", "admin", "provinsi", "pusat"];
 

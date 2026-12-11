@@ -89,7 +89,16 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
   if (error) {
     // Catat ke log server agar administrator bisa membedakan gangguan
     // infrastruktur dari kesalahan pengguna.
-    console.error("[SIMDIKLAT] Login gagal:", error.status, error.code, error.message);
+    console.error(
+      "[SIMDIKLAT] Login gagal:",
+      error.status,
+      error.code,
+      error.message,
+      "| URL:",
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+      "| penyebab:",
+      (error as { cause?: unknown }).cause
+    );
     return { error: pesanAuth(error.message, error.code) };
   }
 

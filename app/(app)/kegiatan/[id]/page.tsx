@@ -26,7 +26,23 @@ export default async function KegiatanDetailPage({
   const { profile, supabase } = await getSession();
   const staff = isStaffRole(profile.role);
 
-  const { data: k } = await supabase.from("kegiatan").select("*").eq("id", id).maybeSingle();
+  const { data: k, error: galatKegiatan } = await supabase
+    .from("kegiatan")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+
+  // Bedakan "datanya tidak ada" dari "kuerinya gagal".
+  //
+  // Sebelumnya keduanya berujung 404. Akibatnya gangguan sesaat (RLS belum
+  // siap, token baru saja terbentuk, jaringan tersendat) tampil sebagai
+  // "Halaman tidak ditemukan" — pesan yang menyesatkan, karena halaman dan
+  // kegiatannya sama-sama ada. Kegagalan kueri kini dilempar sebagai galat
+  // agar ditangani boundary `(app)/error.tsx` yang menawarkan "Coba lagi".
+  if (galatKegiatan) {
+    console.error("[SIMDIKLAT] Gagal memuat kegiatan:", galatKegiatan.message);
+    throw new Error(`Gagal memuat kegiatan: ${galatKegiatan.message}`);
+  }
   if (!k) notFound();
 
   const [

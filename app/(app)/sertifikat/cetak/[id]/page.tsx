@@ -12,7 +12,18 @@ export default async function CetakSertifikatPage({ params }: { params: Promise<
   const { id } = await params;
   const { supabase, profile } = await getSession();
 
-  const { data: cert } = await supabase.from("certificates").select("*").eq("id", id).maybeSingle();
+  const { data: cert, error: galatSertifikat } = await supabase
+    .from("certificates")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+
+  // Sama seperti halaman detail kegiatan: galat kueri bukan berarti datanya
+  // tidak ada. Bedakan supaya pengguna tidak disesatkan oleh 404.
+  if (galatSertifikat) {
+    console.error("[SIMDIKLAT] Gagal memuat sertifikat:", galatSertifikat.message);
+    throw new Error(`Gagal memuat sertifikat: ${galatSertifikat.message}`);
+  }
   if (!cert) notFound();
 
   const { data: reg } = await supabase
