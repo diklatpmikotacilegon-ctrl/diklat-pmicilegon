@@ -3,20 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin, requireStaff } from "@/lib/auth";
 import type { ActionState } from "@/app/actions/diklat";
-import { DRIVE_INDUK, DOKUMEN_BAKU, SUBFOLDER, namaFolderKegiatan } from "@/lib/drive/baku";
-import {
-  bagikanFolder,
-  buatFolder,
-  daftarAnak,
-  driveSiap,
-  eksporCsv,
-  eksporCsvPublik,
-  infoFile,
-  salinFile,
-  tulisCsvKeDrive,
-  unduhFile,
-} from "@/lib/drive/google";
-import { bacaCsv, bacaXlsx, cariHeader } from "@/lib/drive/xlsx";
+
+import { siapkanFolderDrive } from "@/lib/drive/siapkan";
+import { daftarAnak, driveSiap, tulisCsvKeDrive } from "@/lib/drive/google";
+import { tarikPesertaDariDrive } from "@/lib/drive/tarik";
 
 const ID_FOLDER = /^[A-Za-z0-9_-]{10,}$/;
 const URL_FOLDER = /^https:\/\/drive\.google\.com\/(drive\/)?folders\/([A-Za-z0-9_-]{10,})/;
@@ -35,113 +25,36 @@ function idDariTautan(nilai: string) {
 }
 
 /**
- * Buat folder kegiatan di Drive lengkap dengan dokumen baku.
+ * Buat folder kegiatan di Drive lengkap dengan dokumen baku (aksi admin).
  *
- * Alur:
- *   1. buat folder `<nama kegiatan> (<kode> · <tahun>)` di folder DATA;
- *   2. buat tiga subfolder baku (ADM, TRANSKIP NILAI, LAPORAN);
- *   3. salin setiap dokumen baku ke subfolder yang sesuai;
- *   4. simpan id/tautan folder + daftar file ke database.
- *
- * Bila kredensial Google belum dipasang, fungsi berhenti dengan pesan jelas
- * (bukan error 500) sehingga panitia tahu harus menempuh jalur manual.
+ * Logika penyiapan ada di `lib/drive/siapkan.ts` agar bisa dipakai juga oleh
+ * `createKegiatan` tanpa membuat server action kedua tanpa guard.
  */
 export async function buatFolderKegiatan(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase } = await requireAdmin();
   const kegiatanId = String(fd.get("kegiatan_id") ?? "").trim();
   if (!kegiatanId) return { ok: false, message: "Kegiatan tidak dikenal." };
 
-  const { data: keg } = await supabase
-    .from("kegiatan")
-    .select("id, name, code, start_date, drive_folder_id, drive_folder_manual")
-    .eq("id", kegiatanId)
-    .maybeSingle();
+  const hasil = await siapkanFolderDrive(kegiatanId, supabase);
 
-  if (!keg) return { ok: false, message: "Kegiatan tidak ditemukan." };
-  if (keg.drive_folder_id) {
-    return { ok: false, message: "Folder Drive kegiatan ini sudah ada — gunakan “Perbarui tautan” bila perlu." };
+  if (hasil.ok) {
+    revalidatePath(`/kegiatan/${kegiatanId}`);
+    return { ok: true, message: hasil.pesan };
   }
-  if (!driveSiap()) {
+
+  // Kegagalan "diam" (folder sudah ada / kredensial belum dipasang) diberi
+  // pesan yang mengarahkan, bukan sekadar meneruskan teks internal.
+  if (hasil.pesan.includes("sudah ada")) {
+    return { ok: false, message: "Folder Drive kegiatan ini sudah ada — gunakan “Lepas tautan” lalu tautkan ulang bila perlu." };
+  }
+  if (hasil.pesan.includes("kredensial")) {
     return {
       ok: false,
       message:
         "Kredensial Google Drive belum dipasang di server. Buat folder manual lalu tempel tautannya, atau hubungi admin teknis untuk memasang service account.",
     };
   }
-
-  const tahun = keg.start_date ? String(keg.start_date).slice(0, 4) : null;
-  const namaFolder = namaFolderKegiatan(keg.name, keg.code, tahun);
-
-  try {
-    const folder = await buatFolder(namaFolder, DRIVE_INDUK.data);
-
-    const idSub: Record<string, string> = {};
-    for (const sub of SUBFOLDER) {
-      const f = await buatFolder(sub.nama, folder.id);
-      idSub[sub.key] = f.id;
-    }
-
-    // Salin dokumen baku. Kegagalan satu dokumen tidak membatalkan semuanya —
-    // dicatat agar panitia bisa menyalin manual dokumen yang gagal saja.
-    const gagal: string[] = [];
-    const tersalin: {
-      kegiatan_id: string;
-      kunci: string;
-      nama: string;
-      subfolder: string;
-      file_id: string;
-      web_view_link: string | null;
-    }[] = [];
-
-    for (const dok of DOKUMEN_BAKU) {
-      if (!dok.fileId) continue;
-      try {
-        const hasil = await salinFile(dok.fileId, idSub[dok.subfolder], dok.nama);
-        tersalin.push({
-          kegiatan_id: kegiatanId,
-          kunci: dok.key,
-          nama: dok.nama,
-          subfolder: dok.subfolder,
-          file_id: hasil.id,
-          web_view_link: hasil.webViewLink ?? null,
-        });
-      } catch (e) {
-        gagal.push(`${dok.nama}${e instanceof Error ? ` (${e.message.slice(0, 80)})` : ""}`);
-      }
-    }
-
-    if (tersalin.length) {
-      const { error } = await supabase.from("kegiatan_drive_files").upsert(tersalin as never, {
-        onConflict: "kegiatan_id,kunci",
-      });
-      if (error) gagal.push(`catatan database: ${error.message}`);
-    }
-
-    // Folder dibagikan "siapa pun yang punya tautan" (baca) agar penginput
-    // tanpa akun bisa membuka; naikkan ke writer lewat UI bila perlu.
-    await bagikanFolder(folder.id, { publik: true, peran: "reader" }).catch(() => null);
-
-    await supabase
-      .from("kegiatan")
-      .update({
-        drive_folder_id: folder.id,
-        drive_folder_url: folder.webViewLink ?? `https://drive.google.com/drive/folders/${folder.id}`,
-        drive_folder_manual: false,
-      } as never)
-      .eq("id", kegiatanId);
-
-    revalidatePath(`/kegiatan/${kegiatanId}`);
-    const catatan = gagal.length ? ` ${gagal.length} dokumen gagal disalin: ${gagal[0]}` : "";
-    return {
-      ok: true,
-      message: `Folder Drive dibuat: ${tersalin.length} dokumen tersalin ke ${SUBFOLDER.length} subfolder.${catatan}`,
-    };
-  } catch (e) {
-    return {
-      ok: false,
-      message: `Gagal membuat folder Drive: ${e instanceof Error ? e.message : "tidak diketahui"}`,
-    };
-  }
+  return { ok: false, message: `Gagal membuat folder Drive: ${hasil.pesan}` };
 }
 
 /**
@@ -242,17 +155,11 @@ export async function buatTugasDrive(_prev: ActionState, fd: FormData): Promise<
 }
 
 /**
- * Tarik data peserta dari spreadsheet di Drive ke sistem.
+ * Tarik data peserta dari spreadsheet di Drive ke sistem (aksi admin).
  *
- * Poin penting alur "input langsung di Drive": panitia mengisi tabel peserta di
- * Drive (satu baris = satu peserta, header memuat NAMA dan NIK), lalu menekan
- * tombol ini. Sistem membaca file .xlsx dari folder kegiatan, mencocokkan
- * berdasarkan NIK (kalau ada) atau nama, lalu:
- *   - memperbarui baris registrasi yang sudah ada (tanpa menimpa status),
- *   - menambah baris baru untuk peserta yang belum terdaftar.
- *
- * Nama sel header sengaja tidak diikat ke urutan kolom: template boleh
- * bergeser kolomnya. Yang dicari hanya kata kunci header.
+ * Panitia mengisi tabel peserta di Drive, menekan tombol ini, dan sistem
+ * membaca berkasnya. Logikanya ada di `lib/drive/tarik.ts` agar endpoint cron
+ * memakai jalur yang sama.
  */
 export async function tarikPesertaDrive(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase } = await requireAdmin();
@@ -260,95 +167,9 @@ export async function tarikPesertaDrive(_prev: ActionState, fd: FormData): Promi
   const fileId = String(fd.get("file_id") ?? "").trim();
   if (!kegiatanId || !fileId) return { ok: false, message: "Kegiatan atau file Drive tidak dikenal." };
 
-  // Dua jenis berkas harus dilayani:
-  //  - Google Sheets asli  → diekspor CSV oleh Drive (unduh mentah akan gagal);
-  //  - .xlsx hasil unggahan → diunduh apa adanya lalu dibaca container ZIP-nya.
-  let lembar: { nama: string; baris: string[][] }[];
-  try {
-    if (driveSiap()) {
-      const meta = await infoFile(fileId);
-      if (meta.mimeType === "application/vnd.google-apps.spreadsheet") {
-        const teks = await eksporCsv(fileId);
-        lembar = [{ nama: meta.name, baris: bacaCsv(teks) }];
-      } else {
-        lembar = bacaXlsx(await unduhFile(fileId));
-      }
-    } else {
-      // Tanpa kredensial: hanya Sheets yang dibagikan publik yang bisa dibaca.
-      lembar = [{ nama: "Spreadsheet", baris: bacaCsv(await eksporCsvPublik(fileId)) }];
-    }
-  } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : "Gagal membaca file Drive." };
-  }
-
-  const KUNCI = ["nama", "nik", "hp", "email", "instansi", "alamat", "lahir", "kelamin"];
-  const pilih = lembar.find((l) => cariHeader(l.baris, KUNCI) !== null);
-  if (!pilih) {
-    return {
-      ok: false,
-      message:
-        "Tabel peserta tidak ditemukan. Pastikan ada baris header berisi kolom NAMA (dan sebaiknya NIK/HP) di spreadsheet.",
-    };
-  }
-  const header = cariHeader(pilih.baris, KUNCI)!;
-  const ambil = (baris: string[], kunci: string) => {
-    const j = header.kolom[kunci];
-    return j !== undefined ? (baris[j] ?? "").trim() : "";
-  };
-
-  const dataBaris = pilih.baris.slice(header.indeks + 1).filter((b) => ambil(b, "nama").length >= 2);
-  if (dataBaris.length === 0) {
-    return { ok: false, message: `Lembar “${pilih.nama}” tidak memuat satu pun peserta.` };
-  }
-
-  const { data: lama } = await supabase
-    .from("registrations")
-    .select("id, reg_no, full_name, nik")
-    .eq("kegiatan_id", kegiatanId);
-  const daftarLama = (lama ?? []) as unknown as { id: string; reg_no: string | null; full_name: string; nik: string | null }[];
-  const perNik = new Map(daftarLama.filter((r) => r.nik).map((r) => [r.nik!, r]));
-  const perNama = new Map(daftarLama.map((r) => [r.full_name.trim().toLowerCase(), r]));
-
-  let baru = 0;
-  let ubah = 0;
-  let nomor = daftarLama.reduce((a, r) => Math.max(a, Number(r.reg_no?.replace(/\D/g, "") ?? 0)), 0);
-
-  for (const b of dataBaris) {
-    const nama = ambil(b, "nama");
-    const nik = ambil(b, "nik") || null;
-    const cocok = (nik ? perNik.get(nik) : undefined) ?? perNama.get(nama.toLowerCase());
-    const gender = /^(p|perempuan|wanita|f)$/i.test(ambil(b, "kelamin")) ? "P" : /^(l|laki|pria|m)$/i.test(ambil(b, "kelamin")) ? "L" : null;
-
-    const isian = {
-      full_name: nama,
-      nik,
-      gender,
-      phone: ambil(b, "hp") || null,
-      email: ambil(b, "email") || null,
-      institution: ambil(b, "instansi") || null,
-      address: ambil(b, "alamat") || null,
-    } as never;
-
-    if (cocok) {
-      const { error } = await supabase.from("registrations").update(isian).eq("id", cocok.id);
-      if (!error) ubah++;
-    } else {
-      nomor++;
-      const { error } = await supabase.from("registrations").insert({
-        ...(isian as object),
-        kegiatan_id: kegiatanId,
-        reg_no: String(nomor).padStart(3, "0"),
-        status: "pending",
-      } as never);
-      if (!error) baru++;
-    }
-  }
-
-  revalidatePath(`/kegiatan/${kegiatanId}`);
-  return {
-    ok: true,
-    message: `Tarik data selesai dari lembar “${pilih.nama}”: ${baru} peserta baru, ${ubah} diperbarui.`,
-  };
+  const hasil = await tarikPesertaDariDrive(kegiatanId, supabase, { fileId });
+  if (hasil.ok) revalidatePath(`/kegiatan/${kegiatanId}`);
+  return { ok: hasil.ok, message: hasil.pesan };
 }
 
 /**

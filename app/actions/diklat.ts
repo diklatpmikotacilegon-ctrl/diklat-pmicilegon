@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { siapkanFolderDrive } from "@/lib/drive/siapkan";
 import { getSession, isAdminRole, isStaffRole, isVerifierRole } from "@/lib/auth";
 import { notify } from "@/lib/notifications";
 import type { RegistrationStatus } from "@/lib/supabase/types";
@@ -520,7 +521,7 @@ export async function createKegiatan(
   const target = Number(formData.get("target_participants") ?? 30);
   const budget = Number(formData.get("budget") ?? 0);
 
-  const { error } = await supabase.from("kegiatan").insert({
+  const { data: baru, error } = await supabase.from("kegiatan").insert({
     training_id,
     organization_id: profile.organization_id,
     unit_id: text("unit_id"),
@@ -545,8 +546,25 @@ export async function createKegiatan(
     }
     return { ok: false, message: error.message };
   }
+  // Siapkan folder Drive kegiatan SEKARANG, bukan menunggu diklik.
+  //
+  // Kegagalan Drive tidak boleh membatalkan pembuatan kegiatan: kegiatan
+  // sudah sah tersimpan, dan panitia selalu bisa membuat folder dari halaman
+  // detail. Karena itu kegagalan hanya dilaporkan sebagai catatan tambahan.
+  let catatan = "";
+  const idBaru = (baru as unknown as { id?: string } | null)?.id;
+  if (idBaru) {
+    try {
+      const hasil = await siapkanFolderDrive(idBaru, supabase);
+      if (hasil.ok) catatan = " Folder Drive beserta 19 dokumen baku sudah dibuat.";
+      else if (!hasil.diam) catatan = ` Folder Drive belum dibuat: ${hasil.pesan}`;
+    } catch (e) {
+      catatan = ` Folder Drive belum dibuat: ${e instanceof Error ? e.message : "galat tak dikenal"}`;
+    }
+  }
+
   revalidatePath("/kegiatan");
-  return { ok: true, message: "Kegiatan baru dibuat." };
+  return { ok: true, message: `Kegiatan baru dibuat.${catatan}` };
 }
 
 export async function saveEvaluation(
