@@ -1,7 +1,18 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/daftar", "/cek-sertifikat", "/input-nilai", "/api/public"];
+// `/api/cron` dan `/api/drive/sinkron` terbuka untuk middleware karena
+// keduanya memakai rahasia header (CRON_SECRET) sebagai autentikasi, bukan
+// sesi pengguna. Vercel Cron tidak membawa cookie, jadi tanpa pengecualian
+// ini semua jadwal akan dialihkan ke /login.
+const PUBLIC_PATHS = [
+  "/login",
+  "/daftar",
+  "/cek-sertifikat",
+  "/input-nilai",
+  "/api/public",
+  "/api/drive/sinkron",
+];
 
 function isPublicPath(pathname: string) {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"));
