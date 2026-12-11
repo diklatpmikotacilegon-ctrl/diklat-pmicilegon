@@ -53,12 +53,21 @@ export async function GET(request: Request) {
         cache: "no-store",
       });
       const body = res.status >= 200 && res.status < 300 ? await res.text() : "";
+      // Cari konteks di sekitar kemunculan teks 404 untuk tahu bagian mana yang merendernya.
+      const idx = body.search(/GALAT 404|Halaman tidak ditemukan/);
+      const sekitar404 = idx >= 0 ? body.slice(Math.max(0, idx - 700), idx + 300).replace(/\s+/g, " ") : null;
+      const sebelumDasbor = body.search(/Selamat datang|Dasbor/);
+      const sekitarDasbor = sebelumDasbor >= 0 ? body.slice(Math.max(0, sebelumDasbor - 300), sebelumDasbor + 200).replace(/\s+/g, " ") : null;
       results[path] = {
         status: res.status,
         location: res.headers.get("location"),
         adaTeks404: /GALAT 404|Halaman tidak ditemukan/.test(body),
         adaDasbor: /Selamat datang|Dasbor|Kegiatan/.test(body),
-        potongan: body ? body.slice(0, 180).replace(/\s+/g, " ") : null,
+        posisi404: idx,
+        posisiDasbor: sebelumDasbor,
+        panjangHtml: body.length,
+        sekitar404,
+        sekitarDasbor,
       };
     } catch (e) {
       results[path] = { thrown: String(e) };
