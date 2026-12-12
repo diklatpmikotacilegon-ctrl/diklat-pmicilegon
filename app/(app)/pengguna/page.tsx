@@ -1,7 +1,7 @@
-import { Users } from "lucide-react";
+import { AlertTriangle, Users } from "lucide-react";
 import { requireAdmin } from "@/lib/auth";
 import { ROLE_BADGE, ROLE_LABEL } from "@/lib/constants";
-import { formatDateShort, initials } from "@/lib/utils";
+import { formatDateTimeWib, formatDateShort, initials } from "@/lib/utils";
 import { EmptyState, PageHeader, SectionCard } from "@/components/ui/page";
 import { RoleSelect } from "./role-select";
 import type { UserRole } from "@/lib/supabase/types";
@@ -19,6 +19,28 @@ export default async function PenggunaPage() {
     .order("created_at", { ascending: true });
 
   const list = profiles ?? [];
+
+  // Galat render terakhir, dicatat oleh error boundary lewat lib/galat.ts.
+  // Tanpa panel ini catatan tersebut hanya bisa dibaca lewat SQL, padahal
+  // justru admin yang perlu tahu halaman mana yang sedang bermasalah.
+  const { data: galatRows } = await supabase
+    .from("audit_logs")
+    .select("id, entity_id, detail, created_at")
+    .eq("action", "error.render")
+    .order("created_at", { ascending: false })
+    .limit(20);
+
+  const galat = (galatRows ?? []).map((g) => {
+    const d = (g.detail ?? {}) as { pesan?: string; halaman?: string; jejak?: string };
+    return {
+      id: g.id,
+      digest: g.entity_id,
+      halaman: d.halaman ?? "—",
+      pesan: d.pesan ?? "(tanpa pesan)",
+      jejak: d.jejak ?? null,
+      waktu: g.created_at,
+    };
+  });
 
   return (
     <div className="space-y-6">
@@ -69,6 +91,53 @@ export default async function PenggunaPage() {
                     <td className="td text-xs text-ink-500">{formatDateShort(p.created_at)}</td>
                     <td className="td">
                       <RoleSelect id={p.id} role={p.role as UserRole} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </SectionCard>
+
+      <SectionCard
+        title="Galat halaman terakhir"
+        description="Dicatat otomatis saat sebuah halaman gagal dimuat. Berguna untuk melaporkan gangguan tanpa perlu membuka log server."
+        bodyClassName="p-0"
+      >
+        {galat.length === 0 ? (
+          <EmptyState
+            icon={AlertTriangle}
+            title="Tidak ada galat tercatat"
+            description="Sejak pencatatan diaktifkan, belum ada halaman yang gagal dirender."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px]">
+              <thead className="border-b border-ink-100 bg-ink-50">
+                <tr>
+                  <th className="th">Waktu</th>
+                  <th className="th">Halaman</th>
+                  <th className="th">Kode</th>
+                  <th className="th">Pesan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ink-100">
+                {galat.map((g) => (
+                  <tr key={g.id}>
+                    <td className="td whitespace-nowrap text-xs text-ink-500">{formatDateTimeWib(g.waktu)}</td>
+                    <td className="td whitespace-nowrap font-mono text-xs">{g.halaman}</td>
+                    <td className="td whitespace-nowrap font-mono text-xs text-ink-400">{g.digest}</td>
+                    <td className="td">
+                      <p className="max-w-[420px] break-words text-xs text-ink-700">{g.pesan}</p>
+                      {g.jejak && (
+                        <details className="mt-1">
+                          <summary className="cursor-pointer text-[11px] text-sky-700">Jejak teknis</summary>
+                          <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded bg-ink-50 p-2 font-mono text-[10px] leading-relaxed text-ink-600">
+                            {g.jejak}
+                          </pre>
+                        </details>
+                      )}
                     </td>
                   </tr>
                 ))}
