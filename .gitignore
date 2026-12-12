@@ -10,3 +10,8 @@ dist
 next-env.d.ts
 .DS_Store
 npm-debug.log*
+
+# Berkas kerja laporan Excel — template Drive & contoh keluaran
+# (tetap ada di mesin kerja, tidak di-commit)
+google_drive/
+contoh-laporan-penilaian.xlsx

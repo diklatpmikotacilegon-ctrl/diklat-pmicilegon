@@ -8,6 +8,8 @@ import { LembarNilai } from "@/components/penilaian/lembar-nilai";
 import { susunNilaiAwal } from "@/lib/penilaian/lembar";
 import { tanggalKolom } from "@/lib/worksheet";
 import { PanelTugas } from "./panel-tugas";
+import { PanelUnduh } from "./panel-unduh";
+import { muatPenilai } from "@/lib/laporan/penilaian";
 import { Riwayat, type BarisRiwayat } from "./riwayat";
 import { bacaTugas } from "@/lib/penilaian/tugas";
 import { catatGalatHalaman } from "@/lib/galat";
@@ -165,6 +167,22 @@ export default async function PenilaianPage({
   const admin = isAdminRole(profile.role);
   const trainerList = (trainers ?? []).map((t) => ({ id: t.id, full_name: t.full_name }));
 
+  // Daftar penilai untuk panel unduh. Kegagalan kueri ini tidak boleh
+  // menjatuhkan halaman input — panel unduh cukup menampilkan pesan bahwa
+  // laporan per penilai belum tersedia.
+  let daftarPenilai: Awaited<ReturnType<typeof muatPenilai>>["penilai"] = [];
+  if (aktif) {
+    try {
+      const hasil = await muatPenilai(supabase, aktif);
+      daftarPenilai = hasil.penilai;
+      if (hasil.galat.length) {
+        console.error("[SIMDIKLAT] Gagal membaca daftar penilai:", hasil.galat.join("; "));
+      }
+    } catch (e) {
+      console.error("[SIMDIKLAT] Gagal membaca daftar penilai:", e instanceof Error ? e.message : e);
+    }
+  }
+
   // Nilai yang sudah tersimpan dimuat ke sel grid, sama seperti membuka file
   // Excel yang sudah berisi angka: penginput tidak perlu mengetik ulang.
   const kueriNilai =
@@ -289,6 +307,13 @@ export default async function PenilaianPage({
           />
         </SectionCard>
       )}
+
+      <SectionCard
+        title="Unduh laporan penilaian"
+        description="Berkas Excel (.xlsx) dengan susunan kolom mengikuti template di folder TRANSKIP NILAI di Drive."
+      >
+        <PanelUnduh kegiatan={aktif ?? ""} penilai={daftarPenilai} />
+      </SectionCard>
 
       <SectionCard
         title="Riwayat nilai tersimpan"
