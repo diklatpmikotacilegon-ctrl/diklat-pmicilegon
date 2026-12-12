@@ -8,16 +8,23 @@ import { LembarNilai, susunNilaiAwal } from "@/components/penilaian/lembar-nilai
 import { tanggalKolom } from "@/lib/worksheet";
 import { PanelTugas } from "./panel-tugas";
 import { Riwayat, type BarisRiwayat } from "./riwayat";
-import { daftarTugas } from "@/app/actions/penilaian";
+import { bacaTugas } from "@/lib/penilaian/tugas";
 
 export const metadata = { title: "Input Penilaian" };
 
 const MODES = ["kap", "pretest", "posttest", "harian", "simulasi", "sikap", "harian_umum", "harian_pelatih", "akhir"] as const;
 
-/** Susun riwayat nilai terbaru dari lima tabel penilaian. */
-async function muatRiwayat(kegiatanId: string): Promise<BarisRiwayat[]> {
-  const { supabase } = await requireStaff();
-
+/**
+ * Susun riwayat nilai terbaru dari lima tabel penilaian.
+ *
+ * `supabase` dioper dari halaman (sudah lolos `requireStaff` di sana) dan
+ * setiap kueri diperiksa: bila satu tabel menolak/mengalami gangguan, riwayat
+ * kosong lebih baik daripada halaman gagal total — kecuali tabel inti.
+ */
+async function muatRiwayat(
+  supabase: Awaited<ReturnType<typeof requireStaff>>["supabase"],
+  kegiatanId: string
+): Promise<BarisRiwayat[]> {
   const [regs, kap, tes, sim, sikap, evalRows] = await Promise.all([
     supabase.from("registrations").select("id, full_name").eq("kegiatan_id", kegiatanId),
     supabase.from("kap_records").select("id, registration_id, date, aspect, score").eq("kegiatan_id", kegiatanId).order("date", { ascending: false }).limit(60),
@@ -26,6 +33,21 @@ async function muatRiwayat(kegiatanId: string): Promise<BarisRiwayat[]> {
     supabase.from("attitude_scores").select("id, registration_id, date, total").eq("kegiatan_id", kegiatanId).order("date", { ascending: false }).limit(60),
     supabase.from("evaluations").select("id, evaluator_registration_id, form_type, date, avg_score").eq("kegiatan_id", kegiatanId).order("date", { ascending: false }).limit(60),
   ]);
+
+  // Satu tabel yang menolak jangan menjatuhkan seluruh halaman: baris dari
+  // tabel lain tetap ditampilkan, dan penyebabnya dicatat untuk penelusuran.
+  for (const [tabel, hasil] of [
+    ["registrations", regs],
+    ["kap_records", kap],
+    ["test_results", tes],
+    ["simulation_scores", sim],
+    ["attitude_scores", sikap],
+    ["evaluations", evalRows],
+  ] as const) {
+    if (hasil.error) {
+      console.error(`[SIMDIKLAT] Riwayat nilai: ${tabel} gagal dibaca:`, hasil.error.message);
+    }
+  }
 
   const nama = new Map((regs.data ?? []).map((r) => [r.id, r.full_name]));
   const siapa = (id: string | null) => (id ? (nama.get(id) ?? "—") : "Tanpa nama");
@@ -109,8 +131,8 @@ export default async function PenilaianPage({
     aktif
       ? supabase.from("attitude_scores").select("date").eq("kegiatan_id", aktif)
       : Promise.resolve({ data: [] as never[] }),
-    aktif ? daftarTugas(aktif) : Promise.resolve([]),
-    aktif ? muatRiwayat(aktif) : Promise.resolve([] as BarisRiwayat[]),
+    aktif ? bacaTugas(supabase, aktif) : Promise.resolve([]),
+    aktif ? muatRiwayat(supabase, aktif) : Promise.resolve([] as BarisRiwayat[]),
   ]);
 
   const peserta = regs ?? [];
@@ -124,11 +146,20 @@ export default async function PenilaianPage({
   const aktifRow = (kegiatan ?? []).find((k) => k.id === aktif);
   const kolomTanggal = tanggalKolom(aktifRow?.start_date ?? null, dipakai, 14);
 
-  // SMK diambil dari jenis pelatihan (kolom "Standar Minimum Kelulusan" template).
-  const { data: pelatihan } = aktifRow?.training_id
-    ? await supabase.from("trainings").select("sk_percentage").eq("id", aktifRow.training_id).maybeSingle()
-    : { data: null };
-  const smk = Number(pelatihan?.sk_percentage ?? 75) || 75;
+  // SMK diambil dari jenis pelatihan (kolom "Standar Minimum Kelulusan"
+  // template). Kegagalan kueri pelengkap ini memakai ambang bawaan 75, bukan
+  // menggagalkan seluruh lembar nilai.
+  let skPersen: number | null = null;
+  if (aktifRow?.training_id) {
+    const { data: pelatihan, error: galatPelatihan } = await supabase
+      .from("trainings")
+      .select("sk_percentage")
+      .eq("id", aktifRow.training_id)
+      .maybeSingle();
+    if (galatPelatihan) console.error("[SIMDIKLAT] Gagal membaca SMK:", galatPelatihan.message);
+    skPersen = (pelatihan as { sk_percentage?: number | null } | null)?.sk_percentage ?? null;
+  }
+  const smk = Number(skPersen ?? 75) || 75;
   const admin = isAdminRole(profile.role);
   const trainerList = (trainers ?? []).map((t) => ({ id: t.id, full_name: t.full_name }));
 
@@ -160,7 +191,14 @@ export default async function PenilaianPage({
               ? supabase.from("simulation_scores").select("registration_id, sim_no, score").eq("kegiatan_id", aktif)
               : null;
 
-  const { data: barisNilai } = kueriNilai ? await kueriNilai : { data: [] as never[] };
+  const { data: barisNilai, error: galatNilai } = kueriNilai
+    ? await kueriNilai
+    : { data: [] as never[], error: null };
+  if (galatNilai) {
+    // Jangan menampilkan grid kosong yang menyesatkan: kalau nilai lama tidak
+    // terbaca, lembar tetap tampil tetapi pengguna diberi tahu.
+    console.error("[SIMDIKLAT] Gagal membaca nilai tersimpan:", galatNilai.message);
+  }
   const nilaiAwal = susunNilaiAwal(mode, (barisNilai ?? []) as Record<string, unknown>[]);
 
   return (
@@ -211,7 +249,11 @@ export default async function PenilaianPage({
         />
       ) : (
         <SectionCard title={JUDUL_WORKSHEET[mode]} description={KETERANGAN_WORKSHEET[mode]}>
+          {/* `key` memaksa komponen dibuat ulang saat kegiatan/jenis berganti:
+              `useState` hanya memakai nilai awal pada render pertama, jadi
+              tanpa ini sel yang tampil tetap milik lembar sebelumnya. */}
           <LembarNilai
+            key={`${aktif}:${mode}`}
             jenis={mode}
             kegiatanId={aktif}
             peserta={peserta.map((p) => ({

@@ -223,7 +223,12 @@ export default async function DashboardPage() {
                 <div>
                   <p className="text-xs text-ink-500">Nilai tertinggi</p>
                   <p className="text-lg font-bold text-emerald-600">
-                    {formatNumber(Math.max(...finalScores.map((s) => s.final_score ?? 0)), 2)}
+                    {formatNumber(
+                      finalScores.length
+                        ? Math.max(...finalScores.map((s) => s.final_score ?? 0))
+                        : null,
+                      2
+                    )}
                   </p>
                 </div>
                 <div>

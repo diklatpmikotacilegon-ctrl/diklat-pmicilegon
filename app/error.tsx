@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { AlertTriangle, RotateCcw, LogIn } from "lucide-react";
+import { laporGalat } from "@/app/actions/galat";
 
 /**
  * Batas galat tingkat akar.
@@ -28,9 +30,19 @@ export default function RootError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const pathname = usePathname();
+
   useEffect(() => {
     console.error("[SIMDIKLAT] Galat render akar:", error);
-  }, [error]);
+    // Sama seperti batas galat (app): rekam ke audit_logs supaya penyebabnya
+    // masih bisa ditelusuri setelah log Vercel kedaluwarsa.
+    void laporGalat({
+      digest: error.digest ?? null,
+      pesan: error.message,
+      halaman: pathname,
+      jejak: error.stack ?? null,
+    }).catch(() => null);
+  }, [error, pathname]);
 
   const card: React.CSSProperties = {
     width: "100%",
@@ -95,6 +107,22 @@ export default function RootError({
                 Kode galat: {error.digest}
               </p>
             )}
+            <p
+              style={{
+                margin: "10px 0 0",
+                padding: "8px 10px",
+                borderRadius: 8,
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
+                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                fontSize: 11,
+                lineHeight: 1.6,
+                color: "#334155",
+                wordBreak: "break-word",
+              }}
+            >
+              {error.message || "(tanpa pesan)"}
+            </p>
           </div>
         </div>
 
