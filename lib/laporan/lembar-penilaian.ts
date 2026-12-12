@@ -584,7 +584,8 @@ export function lembarTranskrip(k: Konteks): Lembar {
   ];
   const awalRerata = data.length;
   const barisRerata: Sel[] = new Array(kolomTerakhir + 1).fill(null);
-  barisRerata[idxTotalK] = "Nilai Rata-rata kelas";
+  // Label ada di kolom D (Prodi) seperti template baris 24, bukan menimpa angka.
+  barisRerata[3] = "Nilai Rata-rata kelas";
   for (const c of kolomRerata) {
     const nilaiKolom = data
       .slice(barisAwalData, barisAwalData + peserta.length)
@@ -594,7 +595,7 @@ export function lembarTranskrip(k: Konteks): Lembar {
   }
   data.push(barisRerata);
   for (let c = 0; c <= kolomTerakhir; c++) gaya[alamat(awalRerata, c)] = { ...SEL, tebal: true };
-  gaya[alamat(awalRerata, idxTotalK)] = { ...SEL, tebal: true, rata: "right" };
+  gaya[alamat(awalRerata, 3)] = { ...SEL, tebal: true, rata: "right" };
 
   // Standar Minimum Kelulusan.
   data.push([]);
