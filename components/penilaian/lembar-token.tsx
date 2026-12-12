@@ -1,10 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { LembarNilai, susunNilaiAwal, type HasilSimpan } from "./lembar-nilai";
+import { LembarNilai, type HasilSimpan } from "./lembar-nilai";
+import { susunNilaiAwal } from "@/lib/penilaian/lembar";
 import type { ModeNilai } from "./form-nilai";
-import { ITEM_FORM, kodeButir, type FormEvaluasiBaku } from "@/lib/penilaian";
-import { JUDUL_WORKSHEET, skorSel, type JenisWorksheet } from "@/lib/worksheet";
+import { JUDUL_WORKSHEET, type JenisWorksheet } from "@/lib/worksheet";
 import type { BarisWorksheet } from "./worksheet-grid";
 import { cn } from "@/lib/utils";
 
@@ -119,103 +119,4 @@ export function LembarToken({
         ))}
     </div>
   );
-}
-
-/**
- * Ubah satu baris grid menjadi payload `task_write_scores`.
- * Dipakai Server Action di halaman token; dipisah agar bisa diuji sendiri.
- */
-export function barisKePayload(
-  jenis: JenisWorksheet,
-  entri: Record<string, unknown>,
-  meta: { tanggal: string; materi: string; hari: number; daftarTanggal: string[] }
-): { kind: string; payload: Record<string, unknown> } | null {
-  const reg = String(entri.registration_id ?? "");
-  if (!reg) return null;
-  void reg;
-
-  if (jenis === "kap") {
-    // Satu baris grid = P/S/K pada SATU tanggal. Tanggal pertama yang terisi dipakai.
-    for (const t of meta.daftarTanggal) {
-      const items = [
-        { aspect: "pengetahuan", score: skorSel(entri[`p_${t}`] as string) },
-        { aspect: "sikap", score: skorSel(entri[`s_${t}`] as string) },
-        { aspect: "keterampilan", score: skorSel(entri[`k_${t}`] as string) },
-      ].filter((i) => i.score !== null);
-      if (items.length) {
-        return { kind: "kap", payload: { date: t, items, notes: meta.materi || null } };
-      }
-    }
-    return null;
-  }
-
-  if (jenis === "sikap") {
-    for (const t of meta.daftarTanggal) {
-      const v = {
-        disiplin: skorSel(entri[`disiplin_${t}`] as string),
-        kesopanan: skorSel(entri[`kesopanan_${t}`] as string),
-        motivasi: skorSel(entri[`motivasi_${t}`] as string),
-        kerjasama: skorSel(entri[`kerjasama_${t}`] as string),
-        kreativitas: skorSel(entri[`kreativitas_${t}`] as string),
-      };
-      if (Object.values(v).some((x) => x !== null)) {
-        return { kind: "sikap", payload: { date: t, ...v } };
-      }
-    }
-    return null;
-  }
-
-  if (jenis === "pretest" || jenis === "posttest") {
-    const skor = skorSel(entri.nilai as string);
-    if (skor === null) return null;
-    return {
-      kind: jenis,
-      payload: { date: meta.tanggal, score: skor, correct: skor, total_questions: 100 },
-    };
-  }
-
-  if (jenis === "harian") {
-    const isi = [1, 2, 3, 4].map((n) => skorSel(entri[`skor_${n}`] as string));
-    const ada = isi.filter((v): v is number => v !== null);
-    if (!ada.length) return null;
-    const pola = isi.map((v) => (v === null ? "" : String(v))).join(" ");
-    return {
-      kind: "harian",
-      payload: {
-        date: meta.tanggal,
-        material_code: `${meta.materi || "TANPA MATERI"} · ${pola}`,
-        correct: ada.length,
-        total_questions: 4,
-        score: Number(((ada.reduce((a, v) => a + v, 0) / ada.length) * 25).toFixed(2)),
-      },
-    };
-  }
-
-  if (jenis === "harian_umum" || jenis === "harian_pelatih" || jenis === "akhir") {
-    // Jawaban evaluasi dikirim per baris peserta (satu baris = satu peserta).
-    const form: FormEvaluasiBaku = jenis;
-    const answers = ITEM_FORM[form]
-      .map((_, i) => ({ code: kodeButir(form, i), score: skorSel(entri[kodeButir(form, i)] as string) }))
-      .filter((a): a is { code: string; score: number } => a.score !== null);
-    if (!answers.length) return null;
-    return {
-      kind: form,
-      payload: {
-        date: meta.tanggal,
-        form_type: form,
-        day_no: meta.hari,
-        comment: meta.materi || null,
-        answers,
-      },
-    };
-  }
-
-  if (jenis === "simulasi") {
-    const n = skorSel(entri.sim_1 as string) !== null ? 1 : 2;
-    const skor = skorSel(entri[`sim_${n}`] as string);
-    if (skor === null) return null;
-    return { kind: "simulasi", payload: { sim_no: n, score: skor, notes: meta.materi || null } };
-  }
-
-  return null;
 }

@@ -4,11 +4,13 @@ import { requireStaff } from "@/lib/auth";
 import { JUDUL_WORKSHEET, KETERANGAN_WORKSHEET } from "@/lib/worksheet";
 import { isAdminRole } from "@/lib/auth";
 import { EmptyState, PageHeader, SectionCard } from "@/components/ui/page";
-import { LembarNilai, susunNilaiAwal } from "@/components/penilaian/lembar-nilai";
+import { LembarNilai } from "@/components/penilaian/lembar-nilai";
+import { susunNilaiAwal } from "@/lib/penilaian/lembar";
 import { tanggalKolom } from "@/lib/worksheet";
 import { PanelTugas } from "./panel-tugas";
 import { Riwayat, type BarisRiwayat } from "./riwayat";
 import { bacaTugas } from "@/lib/penilaian/tugas";
+import { catatGalatHalaman } from "@/lib/galat";
 
 export const metadata = { title: "Input Penilaian" };
 
@@ -199,7 +201,25 @@ export default async function PenilaianPage({
     // terbaca, lembar tetap tampil tetapi pengguna diberi tahu.
     console.error("[SIMDIKLAT] Gagal membaca nilai tersimpan:", galatNilai.message);
   }
-  const nilaiAwal = susunNilaiAwal(mode, (barisNilai ?? []) as Record<string, unknown>[]);
+
+  // Penyusunan sel tidak boleh menjatuhkan halaman. Sebelumnya galat di sini
+  // berakhir sebagai "An error occurred in the Server Components render…"
+  // tanpa petunjuk sama sekali; sekarang penyebabnya ikut dicatat ke
+  // audit_logs (dan console) supaya bisa ditelusuri dari panel Pengguna.
+  let nilaiAwal: Record<string, Record<string, string>> = {};
+  try {
+    nilaiAwal = susunNilaiAwal(mode, (barisNilai ?? []) as Record<string, unknown>[]);
+  } catch (e) {
+    const galat = e instanceof Error ? e : new Error(String(e));
+    console.error("[SIMDIKLAT] Gagal menyusun nilai awal:", galat);
+    await catatGalatHalaman({
+      digest: null,
+      pesan: `nilaiAwal: ${galat.message}`,
+      halaman: "/penilaian",
+      jejak: galat.stack ?? null,
+      konteks: { mode, kegiatan: aktif ?? null, baris: (barisNilai ?? []).length },
+    });
+  }
 
   return (
     <div className="space-y-6">

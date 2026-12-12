@@ -7,8 +7,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint .",
-    "seed": "node scripts/seed.mjs"
+    "lint": "eslint . && node scripts/cek-batas-server.mjs",
+    "seed": "node scripts/seed.mjs",
+    "cek:batas": "node scripts/cek-batas-server.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

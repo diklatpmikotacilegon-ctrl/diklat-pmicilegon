@@ -3,7 +3,8 @@ import { AlertTriangle, ShieldCheck } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { createClient } from "@/lib/supabase/server";
 import type { ModeNilai } from "@/components/penilaian/form-nilai";
-import { LembarToken, barisKePayload } from "@/components/penilaian/lembar-token";
+import { LembarToken } from "@/components/penilaian/lembar-token";
+import { barisKePayload } from "@/lib/penilaian/lembar";
 import { tanggalKolom, type JenisWorksheet } from "@/lib/worksheet";
 
 import { InputToken } from "./input-token";
