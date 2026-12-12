@@ -45,7 +45,7 @@ export default function AppError({
   }, [error, pathname]);
 
   const rincian = [
-    error.digest ? `Kode: ${error.digest}` : null,
+    error.digest ? `Kode galat: ${error.digest}` : null,
     pathname ? `Halaman: ${pathname}` : null,
     `Pesan: ${error.message || "(tidak ada pesan)"}`,
   ]
