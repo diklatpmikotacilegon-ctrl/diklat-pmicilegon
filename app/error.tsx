@@ -32,6 +32,12 @@ export default function RootError({
 }) {
   const pathname = usePathname();
 
+  // Rute publik memakai pesan yang sama untuk semua orang. Pesan mentah dari
+  // Supabase bisa menyebut nama tabel/kolom, jadi hanya ditampilkan pada
+  // halaman internal yang sudah di balik login.
+  const RUTE_PUBLIK = ["/login", "/daftar", "/cek-sertifikat"];
+  const publik = RUTE_PUBLIK.some((r) => pathname === r || pathname?.startsWith(`${r}/`));
+
   useEffect(() => {
     console.error("[SIMDIKLAT] Galat render akar:", error);
     // Sama seperti batas galat (app): rekam ke audit_logs supaya penyebabnya
@@ -107,6 +113,7 @@ export default function RootError({
                 Kode galat: {error.digest}
               </p>
             )}
+            {!publik && (
             <p
               style={{
                 margin: "10px 0 0",
@@ -123,6 +130,7 @@ export default function RootError({
             >
               {error.message || "(tanpa pesan)"}
             </p>
+            )}
           </div>
         </div>
 

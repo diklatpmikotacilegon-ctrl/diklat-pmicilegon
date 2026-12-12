@@ -35,6 +35,19 @@ export async function catatGalatHalaman(g: GalatKomponen): Promise<void> {
     if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return;
     const db = await createAdminClient();
 
+    // Galat yang sama bisa terpicu berkali-kali (mis. halaman dimuat ulang
+    // terus-menerus oleh satu pengguna). Satu baris per 10 menit sudah cukup
+    // untuk penelusuran, dan mencegah tabel audit membengkak.
+    const sejak = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const { count } = await db
+      .from("audit_logs")
+      .select("id", { count: "exact", head: true })
+      .eq("action", "error.render")
+      .eq("entity", "app")
+      .eq("entity_id", g.digest ?? "-")
+      .gte("created_at", sejak);
+    if (count) return;
+
     // `detail` bertipe Json; semua nilai dibatasi panjangnya supaya kolom
     // tidak membengkak oleh stack trace berlembar-lembar.
     const detail = {
@@ -49,7 +62,7 @@ export async function catatGalatHalaman(g: GalatKomponen): Promise<void> {
       actor: null,
       action: "error.render",
       entity: "app",
-      entity_id: g.digest,
+      entity_id: g.digest ?? "-",
       detail: detail as never,
     });
   } catch (e) {
