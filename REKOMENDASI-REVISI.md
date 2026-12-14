@@ -7,6 +7,11 @@ pilih yang disetujui, dicoret, atau ditunda.
 Cara membaca: setiap butir memuat *(alasan)*, *(dampak bila dikerjakan)*, dan
 *(ukuran keberhasilan)* — supaya keputusan bisa diambil tanpa membuka kode.
 
+> **Pembaruan 2026-12-11.** Migrasi `0016` **sudah diterapkan ke basis data
+> produksi** (A1 selesai). Lihat bagian *Catatan pelaksanaan migrasi live*
+> di bawah untuk bukti pemeriksaannya. Butir A2–A4, B1–B4, dan C tetap
+> berupa usulan dan belum dikerjakan.
+
 ---
 
 ## Ringkasan yang sudah beres (konteks)
@@ -17,7 +22,7 @@ Cara membaca: setiap butir memuat *(alasan)*, *(dampak bila dikerjakan)*, dan
 | 2. Tambah kegiatan gagal | Selesai — penyebabnya unit tidak ada; kini bisa buat penyelenggara baru di form | 4 uji aksi + 8 uji DB |
 | 3. Hapus nominal anggaran | Selesai — UI & aksi bersih | tsc/build |
 | 4. CRUD daftar tugas | Selesai — Ubah ditambahkan (tautan lama tetap) | 5 uji aksi |
-| 5. Operator per unit | Selesai — peran, akun, policy DB, penyaringan UI | 14 uji DB + 6 uji aksi |
+| 5. Operator per unit | Selesai — peran, akun, policy DB (live), penyaringan UI | 14 uji DB + 6 uji aksi + 8 uji live |
 | 6. CRUD pelatih | Selesai — hapus hanya bila tanpa penugasan | 4 uji aksi |
 | 7. Dashboard ber-CRUD | Selesai — setiap kartu menautkan ke halaman kelola | render per peran |
 | 8. Uji korelasi | Selesai — 42 pemeriksaan otomatis + build | lihat lampiran |
@@ -28,6 +33,9 @@ Cara membaca: setiap butir memuat *(alasan)*, *(dampak bila dikerjakan)*, dan
 ## A. Prioritas tinggi (disarankan segera)
 
 ### A1. Terapkan migrasi `0016` ke basis data produksi, lalu buat 1 operator uji
+**Status: SELESAI 2026-12-11.** Dirinci di bagian *Catatan pelaksanaan migrasi
+live* di bawah. Teks asli dipertahankan sebagai catatan alasan.
+
 **Alasan.** Peran `operator` belum ada di database live (`profiles_role_check`
 masih menolak). Selama migrasi belum dijalankan, tombol "Buat akun operator"
 akan gagal dengan pesan constraint — bukan bug kode, tetapi membingungkan.
@@ -194,9 +202,59 @@ menandai kegiatan gagal. Format PDF, dilampirkan di halaman login.
 
 ---
 
+## Catatan pelaksanaan migrasi live (2026-12-11)
+
+Migrasi `0016_operator_unit.sql` dijalankan langsung ke proyek Supabase
+produksi `lkbxcyzijbsfenebubte` dalam tiga bagian berurutan (tiap bagian satu
+transaksi). Ringkasan objek yang kini ada di produksi:
+
+| Objek | Hasil |
+|---|---|
+| `profiles_role_check` | memuat `operator` (terverifikasi lewat `pg_get_constraintdef`) |
+| `kegiatan_status_check` | memuat `failed` |
+| `kegiatan.failure_reason`, `kegiatan.failed_at` | ada (2 kolom) |
+| `units.short_name`, `units.created_by` | ada |
+| `announcements.updated_at` | ada |
+| `notifications.role_audience` | menerima `operator` |
+| Fungsi | `is_operator`, `operator_unit`, `can_manage_kegiatan`, `buat_profil_operator` (4/4) |
+| Policy ber-operator | 29 policy |
+| View | `v_operator_unit` (security_invoker, `grant select to authenticated`) |
+
+### Bukti uji pada data produksi
+
+Data saat uji: 3 kegiatan, 1 registrasi, 2 unit, 4 profil (sebelum akun
+operator dibuat). Semua uji tulis dijalankan di dalam transaksi yang
+di-`rollback`, jadi tidak ada data yang berubah.
+
+| Uji | Hasil |
+|---|---|
+| Admin — `is_admin()` + jangkauan | `true`, melihat 3 kegiatan / 1 registrasi / 2 unit |
+| Peserta — tidak ikut tersaring | `is_staff=false`, melihat 3 kegiatan, 1 registrasi (sesuai aturan lama) |
+| Operator (uji dalam transaksi) — penyaringan | `is_operator=true`, hanya melihat **1** kegiatan unitnya (dari 3) |
+| Operator — `can_manage_kegiatan` milik orang lain | `false` (sesuai desain B1) |
+| Operator — `can_manage_kegiatan` milik sendiri | `true` |
+| Operator — insert kegiatan untuk **unit lain** | ditolak `ERROR 42501 … row-level security` ✅ |
+| Operator — insert kegiatan untuk **unit sendiri** | berhasil ✅ |
+| Akun operator nyata dibuat (`operator.unival@diklatpmi.test`, unit KSR-UNIVAL) | hanya melihat 2 kegiatan unitnya, `is_staff=false`, dikenali `v_operator_unit` |
+
+Catatan teknis: pembuatan akun lewat `insert` langsung ke `auth.users`
+memicu trigger `handle_new_user` yang sudah membuat baris `profiles`; baris
+itu yang kemudian di-`update` menjadi `operator` + `unit_id`. Menambah
+`auth.identities` memakai `provider_id = user_id` sesuai constraint unik
+`(provider_id, provider)`.
+
+Langkah manual yang tersisa bila ingin mengulangi: cukup buat pengguna lewat
+**Supabase → Authentication → Add user**, lalu ubah perannya di halaman
+`/pengguna` aplikasi (tombol "Buat akun operator" sudah berfungsi di produksi).
+
+---
+
 ## Yang perlu keputusan Anda
 
-1. **A1** — boleh kami terapkan `0016` ke produksi sekarang?
+1. **A1** — ~~boleh kami terapkan `0016` ke produksi sekarang?~~ **Sudah
+   diterapkan dan diverifikasi 2026-12-11.**
 2. **B1** — operator tetap "hanya milik sendiri", atau dilonggarkan per unit?
+   *(saat ini diterapkan: hanya milik sendiri)*
 3. **C4** — kolom/tabel anggaran dihapus dari skema, atau dibiarkan?
+   *(saat ini: dibiarkan)*
 4. Dari daftar A–C, mana yang ingin dikerjakan berikutnya?
