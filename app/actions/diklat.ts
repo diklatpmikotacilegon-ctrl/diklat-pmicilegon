@@ -533,7 +533,6 @@ export async function createKegiatan(
     `KEG-${new Date().getFullYear()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
 
   const target = Number(formData.get("target_participants") ?? 30);
-  const budget = Number(formData.get("budget") ?? 0);
 
   const { data: baru, error } = await supabase.from("kegiatan").insert({
     training_id,
@@ -548,7 +547,6 @@ export async function createKegiatan(
     mode: mode as never,
     status: "registration",
     target_participants: Number.isFinite(target) && target >= 0 ? Math.trunc(target) : 30,
-    budget: Number.isFinite(budget) && budget >= 0 ? budget : 0,
     pic_name: text("pic_name"),
     pic_phone: text("pic_phone"),
     created_by: profile.id,
@@ -624,12 +622,76 @@ export async function updateProfileRole(
   _prev: ActionState,
   formData: FormData
 ): Promise<ActionState> {
-  const { supabase } = await guardAdmin();
+  const { supabase, profile } = await guardAdmin();
   const id = String(formData.get("id"));
   const role = String(formData.get("role"));
+  const unitId = String(formData.get("unit_id") ?? "").trim();
 
-  const { error } = await supabase.from("profiles").update({ role: role as never }).eq("id", id);
+  const VALID_ROLES = [
+    "super_admin",
+    "admin",
+    "provinsi",
+    "pusat",
+    "pelatih",
+    "operator",
+    "peserta",
+  ];
+  if (!VALID_ROLES.includes(role)) {
+    return { ok: false, message: "Peran tidak dikenal." };
+  }
+
+  // Jangan sampai admin menurunkan perannya sendiri lalu terkunci di luar.
+  if (id === profile.id && role !== "admin" && role !== "super_admin") {
+    const { count } = await supabase
+      .from("profiles")
+      .select("id", { count: "exact", head: true })
+      .in("role", ["super_admin", "admin"]);
+    if ((count ?? 0) <= 1) {
+      return {
+        ok: false,
+        message: "Anda satu-satunya administrator. Angkat administrator lain sebelum mengubah peran sendiri.",
+      };
+    }
+  }
+
+  // Operator tanpa unit tidak bisa mengelola apa pun; tolak lebih awal dengan
+  // pesan yang bisa ditindaklanjuti alih-alih membiarkan akun "setengah jadi".
+  const patch: Record<string, unknown> = { role };
+  if (role === "operator") {
+    const { data: lama } = await supabase
+      .from("profiles")
+      .select("unit_id")
+      .eq("id", id)
+      .maybeSingle();
+    const unit = unitId || lama?.unit_id;
+    if (!unit) {
+      return {
+        ok: false,
+        message: "Pilih unit penyelenggara saat mengubah peran menjadi Operator Unit.",
+      };
+    }
+    const { data: unitRow } = await supabase
+      .from("units")
+      .select("organization_id")
+      .eq("id", unit)
+      .maybeSingle();
+    patch.unit_id = unit;
+    patch.organization_id = unitRow?.organization_id ?? null;
+  } else if (unitId) {
+    patch.unit_id = unitId;
+  }
+
+  const { error } = await supabase.from("profiles").update(patch as never).eq("id", id);
   if (error) return { ok: false, message: error.message };
+
+  await supabase.from("audit_logs").insert({
+    actor: profile.id,
+    action: "profile.role",
+    entity: "profiles",
+    entity_id: id,
+    detail: { role, unit_id: patch.unit_id ?? null },
+  } as never);
+
   revalidatePath("/pengguna");
   return { ok: true, message: "Peran pengguna diperbarui." };
 }

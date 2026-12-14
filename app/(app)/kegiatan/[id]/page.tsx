@@ -9,13 +9,14 @@ import {
   MapPin,
   Users,
 } from "lucide-react";
-import { getSession, isAdminRole, isStaffRole } from "@/lib/auth";
+import { canManageKegiatan, getSession, isAdminRole, isOperatorRole, isStaffRole } from "@/lib/auth";
 import { kegiatanStatus, registrationStatus } from "@/lib/constants";
-import { formatDate, formatNumber, formatRupiah, percent } from "@/lib/utils";
+import { formatDate, formatNumber, percent } from "@/lib/utils";
 import { EmptyState, ProgressBar, SectionCard, StatCard } from "@/components/ui/page";
 import { Donut, ScoreScale } from "@/components/ui/charts";
 import { PesertaManager } from "./peserta-manager";
 import { PanelDrive } from "./panel-drive";
+import { AksiKegiatan } from "../aksi-kegiatan";
 import { driveEmail, driveSiap } from "@/lib/drive/google";
 
 
@@ -30,6 +31,7 @@ export default async function KegiatanDetailPage({
   const { profile, supabase } = await getSession();
   const staff = isStaffRole(profile.role);
   const admin = isAdminRole(profile.role);
+  const operator = isOperatorRole(profile.role);
 
   const { data: k, error: galatKegiatan } = await supabase
     .from("kegiatan")
@@ -49,6 +51,15 @@ export default async function KegiatanDetailPage({
     throw new Error(`Gagal memuat kegiatan: ${galatKegiatan.message}`);
   }
   if (!k) notFound();
+
+  // Operator hanya boleh membuka kegiatan unitnya. RLS sudah menolak baris di
+  // luar lingkup (hasilnya null → 404 di atas), pengecekan ini menjaga bila
+  // policy berubah tanpa perubahan UI.
+  if (operator && k.unit_id !== profile.unit_id) notFound();
+  const bolehUbah = admin || canManageKegiatan(profile, k);
+  // Operator dilihat sebagai pengelola kegiatan yang ia buat: bagian peserta
+  // dan panel lain yang memakai `staff` ikut terbuka untuknya.
+  const masihBerjalan = operator && bolehUbah;
 
   const [
     { data: training },
@@ -92,6 +103,19 @@ export default async function KegiatanDetailPage({
   const totalJpl = (sessions ?? []).reduce((a, s) => a + s.jpl, 0);
   const verifiedDocs = (docs ?? []).filter((d) => d.status === "verified").length;
 
+  // Hari pelaksanaan dihitung dari tanggal, bukan dari jumlah baris sesi:
+  // kegiatan yang baru dijadwalkan belum punya sesi, tetapi tanggalnya sudah
+  // pasti dan itulah yang dibaca panitia.
+  const jumlahHari =
+    k.start_date && k.end_date
+      ? Math.max(
+          1,
+          Math.round(
+            (new Date(k.end_date).getTime() - new Date(k.start_date).getTime()) / 86_400_000
+          ) + 1
+        )
+      : (training?.duration_days ?? 0);
+
   return (
     <div className="space-y-6">
       <Link
@@ -131,12 +155,26 @@ export default async function KegiatanDetailPage({
             </dl>
           </div>
           <div className="flex flex-col items-end gap-2">
-            <p className="text-xs text-ink-400">Anggaran</p>
-            <p className="text-lg font-bold text-ink-950">{formatRupiah(k.budget)}</p>
+            <p className="text-xs text-ink-400">Jumlah hari</p>
+            <p className="text-lg font-bold text-ink-950">{jumlahHari} hari</p>
             <p className="text-xs text-ink-400">PIC {k.pic_name ?? "—"}</p>
+            {bolehUbah && <AksiKegiatan kegiatan={k} variant="header" />}
+            <p className="text-[11px] text-ink-400">
+              {unit ? `Diselenggarakan ${unit.name}` : "Markas Kota Cilegon"}
+            </p>
           </div>
         </div>
       </div>
+
+      {(k.status === "failed" || k.status === "cancelled") && k.failure_reason && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-red-700">
+            Kegiatan {k.status === "failed" ? "gagal" : "dibatalkan"}
+            {k.failed_at ? ` · ${formatDate(k.failed_at)}` : ""}
+          </p>
+          <p className="mt-1 text-sm text-red-800">{k.failure_reason}</p>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Peserta diterima" value={accepted.length} hint={`${list.length} pendaftar`} icon={Users} tone="pmi" />
@@ -220,7 +258,7 @@ export default async function KegiatanDetailPage({
         </div>
       </div>
 
-      {staff && (
+      {(staff || masihBerjalan) && (
         <div className="grid gap-5 lg:grid-cols-2">
           <SectionCard
             title="Peserta & nilai akhir"
@@ -323,11 +361,11 @@ export default async function KegiatanDetailPage({
         />
       </SectionCard>
 
-      {staff && (
+      {(staff || masihBerjalan) && (
         <SectionCard
           title="Daftar peserta"
           description={`${list.length} pendaftar`}
-          action={admin ? <PesertaManager kegiatanId={id} baru /> : undefined}
+          action={bolehUbah ? <PesertaManager kegiatanId={id} baru /> : undefined}
           bodyClassName="p-0"
         >
           <div className="overflow-x-auto">
@@ -340,7 +378,7 @@ export default async function KegiatanDetailPage({
                   <th className="th">Asal</th>
                   <th className="th">Kontak</th>
                   <th className="th">Status</th>
-                  {admin && <th className="th w-28 text-right">Aksi</th>}
+                  {bolehUbah && <th className="th w-28 text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink-100">
@@ -361,7 +399,7 @@ export default async function KegiatanDetailPage({
                       <td className="td">
                         <span className={`badge ${rs.badge}`}>{rs.label}</span>
                       </td>
-                      {admin && (
+                      {bolehUbah && (
                         <td className="td">
                           <PesertaManager kegiatanId={id} peserta={r} />
                         </td>

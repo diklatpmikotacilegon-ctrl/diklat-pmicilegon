@@ -10,7 +10,7 @@ import { tanggalKolom } from "@/lib/worksheet";
 import { PanelTugas } from "./panel-tugas";
 import { PanelUnduh } from "./panel-unduh";
 import { muatPenilai } from "@/lib/laporan/penilaian";
-import { Riwayat, type BarisRiwayat } from "./riwayat";
+import { RiwayatRiwayat, type BarisRiwayat } from "./riwayat";
 import { bacaTugas } from "@/lib/penilaian/tugas";
 import { catatGalatHalaman } from "@/lib/galat";
 
@@ -61,6 +61,8 @@ async function muatRiwayat(
       id: r.id,
       jenis: "kap" as const,
       peserta: siapa(r.registration_id),
+      nama_peserta: nama.get(r.registration_id) ?? "",
+      registration_id: r.registration_id,
       tanggal: r.date,
       ringkas: `${r.aspect}: ${r.score}`,
     })),
@@ -68,6 +70,8 @@ async function muatRiwayat(
       id: r.id,
       jenis: (r.kind === "daily" ? "harian" : r.kind) as BarisRiwayat["jenis"],
       peserta: siapa(r.registration_id),
+      nama_peserta: nama.get(r.registration_id) ?? "",
+      registration_id: r.registration_id,
       tanggal: r.date,
       ringkas: `${r.score}${r.material_code ? ` · ${r.material_code}` : ""}`,
     })),
@@ -75,6 +79,8 @@ async function muatRiwayat(
       id: r.id,
       jenis: "simulasi" as const,
       peserta: siapa(r.registration_id),
+      nama_peserta: nama.get(r.registration_id) ?? "",
+      registration_id: r.registration_id,
       tanggal: null,
       ringkas: `Simulasi ${r.sim_no}: ${r.score}`,
     })),
@@ -82,6 +88,8 @@ async function muatRiwayat(
       id: r.id,
       jenis: "sikap" as const,
       peserta: siapa(r.registration_id),
+      nama_peserta: nama.get(r.registration_id) ?? "",
+      registration_id: r.registration_id,
       tanggal: r.date,
       ringkas: `Total ${r.total ?? 0}`,
     })),
@@ -89,6 +97,8 @@ async function muatRiwayat(
       id: r.id,
       jenis: "evaluasi" as const,
       peserta: siapa(r.evaluator_registration_id),
+      nama_peserta: nama.get(r.evaluator_registration_id ?? "") ?? "",
+      registration_id: r.evaluator_registration_id ?? "",
       tanggal: r.date,
       ringkas: `${r.form_type} · rata-rata ${r.avg_score ?? 0}`,
     })),
@@ -100,7 +110,14 @@ async function muatRiwayat(
 export default async function PenilaianPage({
   searchParams,
 }: {
-  searchParams: Promise<{ kegiatan?: string; reg?: string; mode?: string; tgl?: string }>;
+  searchParams: Promise<{
+    kegiatan?: string;
+    reg?: string;
+    mode?: string;
+    tgl?: string;
+    /** Diisi saat menekan "Ubah" pada riwayat: lembar terbuka di tanggal itu. */
+    ubah?: string;
+  }>;
 }) {
   const sp = await searchParams;
   const { supabase, profile } = await requireStaff();
@@ -291,7 +308,8 @@ export default async function PenilaianPage({
               `useState` hanya memakai nilai awal pada render pertama, jadi
               tanpa ini sel yang tampil tetap milik lembar sebelumnya. */}
           <LembarNilai
-            key={`${aktif}:${mode}`}
+            key={`${aktif}:${mode}:${sp.ubah ?? ""}`}
+            awal={sp.ubah ? { tanggal: sp.ubah } : undefined}
             jenis={mode}
             kegiatanId={aktif}
             peserta={peserta.map((p) => ({
@@ -320,7 +338,7 @@ export default async function PenilaianPage({
         description="Hapus baris bila terjadi salah input. Perubahan langsung memengaruhi perhitungan Nilai Akhir."
         bodyClassName="p-0"
       >
-        <Riwayat rows={riwayat} kegiatanId={aktif ?? ""} />
+        <RiwayatRiwayat rows={riwayat} kegiatanId={aktif ?? ""} mode={mode} ubah={sp.ubah ?? null} />
       </SectionCard>
 
       <SectionCard

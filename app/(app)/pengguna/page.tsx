@@ -4,6 +4,7 @@ import { ROLE_BADGE, ROLE_LABEL } from "@/lib/constants";
 import { formatDateTimeWib, formatDateShort, initials } from "@/lib/utils";
 import { EmptyState, PageHeader, SectionCard } from "@/components/ui/page";
 import { RoleSelect } from "./role-select";
+import { PanelOperator } from "./panel-operator";
 import type { UserRole } from "@/lib/supabase/types";
 
 export const metadata = { title: "Pengguna & Peran" };
@@ -13,12 +14,29 @@ export default async function PenggunaPage() {
   const { createClient } = await import("@/lib/supabase/server");
   const supabase = await createClient();
 
-  const { data: profiles } = await supabase
-    .from("v_profiles")
-    .select("*")
-    .order("created_at", { ascending: true });
+  const [{ data: profiles }, { data: operator }, { data: units }] = await Promise.all([
+    supabase.from("v_profiles").select("*").order("created_at", { ascending: true }),
+    supabase
+      .from("v_operator_unit")
+      .select("*")
+      .order("full_name", { ascending: true }),
+    supabase.from("units").select("id, name, code").eq("is_active", true).order("name"),
+  ]);
 
   const list = profiles ?? [];
+  // View operator mungkin belum ada pada basis data yang belum menjalankan
+  // migrasi 0016. Jangan sampai halaman Pengguna ikut gagal karena itu:
+  // panel operator ditampilkan kosong dengan pesan yang bisa ditindaklanjuti.
+  const daftarOperator = (operator ?? []) as {
+    id: string;
+    full_name: string;
+    email: string | null;
+    phone: string | null;
+    unit_id: string | null;
+    unit_name: string | null;
+    is_active: boolean;
+    jumlah_kegiatan: number | null;
+  }[];
 
   // Galat render terakhir, dicatat oleh error boundary lewat lib/galat.ts.
   // Tanpa panel ini catatan tersebut hanya bisa dibaca lewat SQL, padahal
@@ -47,8 +65,10 @@ export default async function PenggunaPage() {
       <PageHeader
         eyebrow="Pengaturan"
         title="Pengguna & Peran"
-        description="Kelola akses pengguna: Administrator Markas, Verifikator Provinsi, Verifikator Badiklat Pusat, Pelatih, dan Peserta."
+        description="Kelola akses pengguna: Administrator Markas, Verifikator Provinsi, Verifikator Badiklat Pusat, Pelatih, Operator Unit, dan Peserta."
       />
+
+      <PanelOperator operator={daftarOperator} units={units ?? []} />
 
       <SectionCard bodyClassName="p-0">
         {list.length === 0 ? (
@@ -90,7 +110,12 @@ export default async function PenggunaPage() {
                     </td>
                     <td className="td text-xs text-ink-500">{formatDateShort(p.created_at)}</td>
                     <td className="td">
-                      <RoleSelect id={p.id} role={p.role as UserRole} />
+                      <RoleSelect
+                        id={p.id}
+                        role={p.role as UserRole}
+                        unitId={p.unit_id}
+                        units={units ?? []}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -99,6 +124,11 @@ export default async function PenggunaPage() {
           </div>
         )}
       </SectionCard>
+
+      <p className="text-xs text-ink-400">
+        Perubahan peran langsung berlaku pada permintaan berikutnya. Peran <strong>Operator Unit</strong>
+        {" "}memerlukan unit penyelenggara; tanpa unit, akun tidak dapat mengelola kegiatan apa pun.
+      </p>
 
       <SectionCard
         title="Galat halaman terakhir"
@@ -166,6 +196,7 @@ export default async function PenggunaPage() {
                 { role: "Verifikator Provinsi", v: ["lihat", "lihat", "lihat", "lihat", "menilai"] },
                 { role: "Verifikator Pusat", v: ["lihat", "lihat", "lihat", "lihat", "menilai"] },
                 { role: "Pelatih", v: ["lihat", "input", "input", "—", "—"] },
+                { role: "Operator Unit", v: ["kelola miliknya", "kelola miliknya", "kelola miliknya", "—", "—"] },
                 { role: "Peserta", v: ["lihat", "—", "lihat sendiri", "lihat sendiri", "—"] },
               ].map((r) => (
                 <tr key={r.role}>

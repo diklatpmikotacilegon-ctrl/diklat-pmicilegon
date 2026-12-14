@@ -60,6 +60,7 @@ export function LembarNilai({
   nilaiAwal,
   barisLuar,
   onBaris,
+  awal,
 }: {
   jenis: JenisWorksheet;
   kegiatanId: string;
@@ -73,6 +74,12 @@ export function LembarNilai({
   nilaiAwal?: Record<string, Record<string, string>>;
   barisLuar?: BarisWorksheet[];
   onBaris?: (baris: BarisWorksheet[]) => void;
+  /**
+   * Nilai awal untuk baris meta (tanggal/hari/materi). Dipakai saat pengguna
+   * menekan "Ubah" pada riwayat nilai: lembar langsung terbuka pada tanggal
+   * yang benar, bukan tanggal hari ini.
+   */
+  awal?: { tanggal?: string | null; hari?: string | null; materi?: string | null };
 }) {
   const [barisLokal, setBaris] = useState<BarisWorksheet[]>(() =>
     peserta.map((p) => ({
@@ -84,9 +91,9 @@ export function LembarNilai({
   );
   const baris = barisLuar ?? barisLokal;
   const [meta, setMeta] = useState({
-    materi: "",
-    tanggal: hariIniWib(),
-    hari: "1",
+    materi: awal?.materi ?? "",
+    tanggal: awal?.tanggal ?? hariIniWib(),
+    hari: awal?.hari ?? "1",
   });
   const [pending, setPending] = useState(false);
   const [pesan, setPesan] = useState<{ ok: boolean; text: string } | null>(null);

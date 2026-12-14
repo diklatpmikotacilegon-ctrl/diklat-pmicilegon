@@ -16,6 +16,7 @@ export const ROLE_LABEL: Record<UserRole, string> = {
   provinsi: "Verifikator Provinsi",
   pusat: "Verifikator Badiklat Pusat",
   pelatih: "Pelatih / Fasilitator",
+  operator: "Operator Unit",
   peserta: "Peserta / Relawan",
 };
 
@@ -25,6 +26,7 @@ export const ROLE_BADGE: Record<UserRole, string> = {
   provinsi: "bg-amber-100 text-amber-700",
   pusat: "bg-sky-100 text-sky-700",
   pelatih: "bg-emerald-100 text-emerald-700",
+  operator: "bg-teal-100 text-teal-700",
   peserta: "bg-ink-100 text-ink-700",
 };
 
@@ -67,10 +69,15 @@ export const KEGIATAN_STATUS: Record<
     badge: "bg-green-100 text-green-700",
     description: "Sertifikat terbit dan laporan disahkan",
   },
+  failed: {
+    label: "Gagal",
+    badge: "bg-red-100 text-red-700",
+    description: "Kegiatan gagal di tengah pelaksanaan — alasannya tercatat",
+  },
   cancelled: {
     label: "Dibatalkan",
-    badge: "bg-red-100 text-red-700",
-    description: "Kegiatan dibatalkan",
+    badge: "bg-ink-200 text-ink-700",
+    description: "Kegiatan dibatalkan sebelum/selama berjalan",
   },
 };
 

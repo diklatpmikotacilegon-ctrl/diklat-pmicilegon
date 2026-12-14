@@ -30,7 +30,15 @@ import type { UserRole } from "@/lib/supabase/types";
 
 type NavItem = { href: string; label: string; icon: typeof LayoutDashboard; roles: UserRole[] };
 
-const ALL: UserRole[] = ["super_admin", "admin", "provinsi", "pusat", "pelatih", "peserta"];
+const ALL: UserRole[] = [
+  "super_admin",
+  "admin",
+  "provinsi",
+  "pusat",
+  "pelatih",
+  "operator",
+  "peserta",
+];
 
 /**
  * Peran "staf" harus SAMA PERSIS dengan `STAFF_ROLES` di `lib/auth.ts`.
@@ -43,6 +51,14 @@ const ALL: UserRole[] = ["super_admin", "admin", "provinsi", "pusat", "pelatih",
  */
 const STAFF: UserRole[] = ["super_admin", "admin", "provinsi", "pusat", "pelatih"];
 const ADMIN: UserRole[] = ["super_admin", "admin"];
+/**
+ * Menu untuk operator unit. Operator sengaja TIDAK memakai `STAFF`: ia hanya
+ * melihat kegiatan unitnya sendiri, sehingga menu lintas kegiatan seperti
+ * "Peserta & Seleksi" dan "Rekap KAP" akan menampilkan data yang sebenarnya
+ * tidak boleh ia lihat (dan RLS akan mengosongkannya — pengalaman yang
+ * membingungkan). Menu di bawah ini semuanya sudah disaring per kegiatan.
+ */
+const OPERATOR: UserRole[] = ["super_admin", "admin", "provinsi", "pusat", "pelatih", "operator"];
 const VERIF: UserRole[] = ["super_admin", "admin", "provinsi", "pusat"];
 
 const NAV: { title: string; items: NavItem[] }[] = [
@@ -56,7 +72,7 @@ const NAV: { title: string; items: NavItem[] }[] = [
   {
     title: "Operasional Diklat",
     items: [
-      { href: "/kegiatan", label: "Kegiatan Diklat", icon: GraduationCap, roles: ALL },
+      { href: "/kegiatan", label: "Kegiatan Diklat", icon: GraduationCap, roles: OPERATOR },
       { href: "/peserta", label: "Peserta & Seleksi", icon: Users, roles: STAFF },
       { href: "/kurikulum", label: "Kurikulum", icon: BookOpen, roles: ALL },
       { href: "/pelatih", label: "Pelatih", icon: UserSquare2, roles: STAFF },

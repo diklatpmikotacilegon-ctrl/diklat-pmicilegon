@@ -1,6 +1,14 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
-export type UserRole = "super_admin" | "admin" | "provinsi" | "pusat" | "pelatih" | "peserta";
+export type UserRole =
+  | "super_admin"
+  | "admin"
+  | "provinsi"
+  | "pusat"
+  | "pelatih"
+  /** Operator unit penyelenggara: hanya mengelola kegiatan yang ia buat. */
+  | "operator"
+  | "peserta";
 
 export interface Organization {
   id: string;
@@ -20,11 +28,13 @@ export interface Unit {
   code: string;
   name: string;
   type: "universitas" | "sekolah" | "markas" | "lainnya";
+  short_name: string | null;
   address: string | null;
   contact_person: string | null;
   phone: string | null;
   email: string | null;
   is_active: boolean;
+  created_by: string | null;
   created_at: string;
 }
 
@@ -93,6 +103,8 @@ export type KegiatanStatus =
   | "grading"
   | "certifying"
   | "completed"
+  /** Gagal di tengah pelaksanaan, berbeda dari "dibatalkan" sejak awal. */
+  | "failed"
   | "cancelled";
 
 /** Satu dokumen baku yang disalin ke folder Drive kegiatan. */
@@ -121,7 +133,9 @@ export interface Kegiatan {
   mode: "offline" | "online" | "hybrid";
   status: KegiatanStatus;
   target_participants: number | null;
-  budget: number | null;
+  /** Alasan kegiatan gagal (status `failed`). */
+  failure_reason: string | null;
+  failed_at: string | null;
   pic_name: string | null;
   pic_phone: string | null;
   notes: string | null;
@@ -532,6 +546,17 @@ export interface Database {
         computed_at: string | null;
       }>;
       v_profiles: ViewDef<Profile & { organization_name: string | null; unit_name: string | null }>;
+      /** Operator unit beserta jumlah kegiatan yang ia buat (migrasi 0016). */
+      v_operator_unit: ViewDef<{
+        id: string;
+        full_name: string;
+        email: string | null;
+        phone: string | null;
+        unit_id: string | null;
+        is_active: boolean;
+        unit_name: string | null;
+        jumlah_kegiatan: number | null;
+      }>;
     };
     Functions: {
       dashboard_stats: { Args: { p_kegiatan_id?: string | null }; Returns: Json };

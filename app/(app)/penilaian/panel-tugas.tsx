@@ -2,8 +2,14 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Ban, Copy, Link2, Plus, Trash2 } from "lucide-react";
-import { buatTugasNilai, cabutTugas, hapusTugas, type TugasRingkas } from "@/app/actions/penilaian";
+import { Ban, Copy, Link2, Pencil, Plus, Trash2, X } from "lucide-react";
+import {
+  buatTugasNilai,
+  cabutTugas,
+  hapusTugas,
+  ubahTugas,
+  type TugasRingkas,
+} from "@/app/actions/penilaian";
 import { JENIS_LABEL, SCOPE_LABEL, SCOPE_TUGAS, type JenisPenilaian } from "@/lib/penilaian";
 
 /** Format ringkas jam WIB, mis. "12 Des, 08.00". */
@@ -35,6 +41,7 @@ export function PanelTugas({
   const [pesan, setPesan] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, mulai] = useTransition();
   const router = useRouter();
+  const [edit, setEdit] = useState<TugasRingkas | null>(null);
 
   function kirim(fd: FormData) {
     mulai(async () => {
@@ -44,6 +51,18 @@ export function PanelTugas({
       if (hasil?.token) {
         setTautanBaru(`${window.location.origin}/input-nilai/${hasil.token}`);
         setBuka(false);
+        router.refresh();
+      }
+    });
+  }
+
+  function simpanEdit(fd: FormData) {
+    mulai(async () => {
+      setPesan(null);
+      const hasil = await ubahTugas(null, fd);
+      setPesan({ ok: Boolean(hasil?.ok), text: hasil?.message ?? "" });
+      if (hasil?.ok) {
+        setEdit(null);
         router.refresh();
       }
     });
@@ -228,6 +247,16 @@ export function PanelTugas({
                             <Ban className="h-3.5 w-3.5" /> Cabut
                           </button>
                         )}
+                        {!mati && (
+                          <button
+                            type="button"
+                            className="btn-ghost text-xs"
+                            onClick={() => setEdit(t)}
+                            disabled={pending}
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> Ubah
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn-ghost text-xs text-red-600"
@@ -243,6 +272,83 @@ export function PanelTugas({
               })}
             </tbody>
           </table>
+        </div>
+      )}
+      {edit && (
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-ink-950/40 p-4">
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-ink-100 px-5 py-3">
+              <div>
+                <h2 className="text-sm font-semibold text-ink-900">Ubah tugas input</h2>
+                <p className="text-[11px] text-ink-500">
+                  Tautan tugas tidak berubah — penginput tetap memakai tautan yang sudah dibagikan.
+                </p>
+              </div>
+              <button type="button" onClick={() => setEdit(null)} className="btn-ghost !p-1" aria-label="Tutup">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form action={simpanEdit} className="grid gap-3 p-5 sm:grid-cols-2">
+              <input type="hidden" name="id" value={edit.id} />
+              <label className="block">
+                <span className="label">Nama penginput *</span>
+                <input className="input" name="assignee_name" required defaultValue={edit.assignee_name} />
+              </label>
+              <label className="block">
+                <span className="label">Nomor HP / WA</span>
+                <input className="input" name="assignee_phone" defaultValue={edit.assignee_phone ?? ""} />
+              </label>
+              <label className="block">
+                <span className="label">Jenis penilaian *</span>
+                <select className="input" name="scope" defaultValue={edit.scope}>
+                  {SCOPE.map((sc) => (
+                    <option key={sc} value={sc}>{SCOPE_LABEL[sc]}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="label">Untuk peserta</span>
+                <select className="input" name="registration_id" defaultValue={edit.registration_id ?? ""}>
+                  <option value="">Semua peserta kegiatan</option>
+                  {peserta.map((p) => (
+                    <option key={p.id} value={p.id}>{p.full_name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="label">Mulai berlaku</span>
+                <input
+                  className="input"
+                  name="starts_at"
+                  type="datetime-local"
+                  defaultValue={edit.starts_at ? edit.starts_at.slice(0, 16) : ""}
+                />
+              </label>
+              <label className="block">
+                <span className="label">Berlaku sampai</span>
+                <input
+                  className="input"
+                  name="expires_at"
+                  type="datetime-local"
+                  defaultValue={edit.expires_at ? edit.expires_at.slice(0, 16) : ""}
+                />
+              </label>
+              <label className="block sm:col-span-2">
+                <span className="label">Catatan</span>
+                <input className="input" name="notes" defaultValue={edit.notes ?? ""} />
+              </label>
+
+              <div className="flex justify-end gap-2 sm:col-span-2">
+                <button type="button" onClick={() => setEdit(null)} className="btn-ghost text-sm" disabled={pending}>
+                  Batal
+                </button>
+                <button type="submit" className="btn-primary text-sm" disabled={pending}>
+                  {pending ? "Menyimpan…" : "Simpan perubahan"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

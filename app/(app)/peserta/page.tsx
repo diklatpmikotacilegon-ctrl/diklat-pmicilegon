@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { Search, UserCheck, UserX, Users, Clock } from "lucide-react";
-import { requireStaff } from "@/lib/auth";
+import { isAdminRole, requireStaff } from "@/lib/auth";
 import { registrationStatus } from "@/lib/constants";
 import { formatDateShort, initials } from "@/lib/utils";
 import { EmptyState, PageHeader, SectionCard, StatCard } from "@/components/ui/page";
 import { Tabs } from "@/components/ui/tabs";
 import { StatusSelect } from "./status-select";
 import { SelectionDialog } from "./selection-dialog";
+import { PesertaManager } from "../kegiatan/[id]/peserta-manager";
+import { TambahPesertaDialog } from "./tambah-peserta-dialog";
 
 export const metadata = { title: "Peserta & Seleksi" };
 
@@ -16,7 +18,8 @@ export default async function PesertaPage({
   searchParams: Promise<{ tab?: string; q?: string }>;
 }) {
   const { tab = "semua", q = "" } = await searchParams;
-  const { supabase } = await requireStaff();
+  const { profile, supabase } = await requireStaff();
+  const admin = isAdminRole(profile.role);
 
   const [{ data: regs }, { data: kegiatan }, { data: selections }] = await Promise.all([
     supabase.from("registrations").select("*").order("created_at", { ascending: false }),
@@ -75,11 +78,14 @@ export default async function PesertaPage({
             { value: "rejected", label: "Ditolak", count: counts.rejected },
           ]}
         />
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
         <form className="relative w-full sm:w-72">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
           <input name="q" defaultValue={q} placeholder="Cari nama / no. registrasi" className="input pl-9" />
           <input type="hidden" name="tab" value={tab} />
         </form>
+        {admin && <TambahPesertaDialog kegiatan={kegiatan ?? []} />}
+        </div>
       </div>
 
       <SectionCard bodyClassName="p-0">
@@ -95,7 +101,7 @@ export default async function PesertaPage({
                   <th className="th">Asal / Institusi</th>
                   <th className="th">Seleksi</th>
                   <th className="th">Status</th>
-                  <th className="th w-44">Tindakan</th>
+                  <th className="th w-56">Tindakan</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink-100">
@@ -155,13 +161,37 @@ export default async function PesertaPage({
                         )}
                       </td>
                       <td className="td">
-                        <div className="flex items-start gap-1">
+                        <div className="flex flex-wrap items-start gap-1">
                           <StatusSelect id={r.id} status={r.status} />
                           <SelectionDialog
                             registrationId={r.id}
                             nama={r.full_name}
                             selection={sel ?? null}
                           />
+                          {/* Peserta lama (hasil impor/registrasi di luar sistem)
+                              sebelumnya hanya bisa diubah lewat kegiatan;
+                              sekarang ubah & hapus tersedia langsung di sini. */}
+                          {admin && (
+                            <PesertaManager
+                              kegiatanId={r.kegiatan_id}
+                              peserta={{
+                                id: r.id,
+                                reg_no: r.reg_no,
+                                full_name: r.full_name,
+                                nik: r.nik,
+                                gender: r.gender,
+                                birth_place: r.birth_place,
+                                birth_date: r.birth_date,
+                                address: r.address,
+                                phone: r.phone,
+                                email: r.email,
+                                education: r.education,
+                                institution: r.institution,
+                                origin: r.origin,
+                                status: r.status,
+                              }}
+                            />
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -174,7 +204,7 @@ export default async function PesertaPage({
       </SectionCard>
 
       <p className="text-xs text-ink-400">
-        Catatan: perubahan status tercatat pada audit log dan langsung terlihat oleh peserta.{" "}
+        Catatan: perubahan status, data peserta (termasuk peserta lama), dan penghapusan tercatat pada audit log.{" "}
         <Link href="/dokumen" className="font-medium text-pmi-600 hover:text-pmi-700">
           Lihat kelengkapan dokumen →
         </Link>

@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { CalendarDays, GraduationCap, MapPin, Users } from "lucide-react";
-import { getSession, isAdminRole, isStaffRole } from "@/lib/auth";
+import { getSession, isAdminRole, isOperatorRole, isStaffRole } from "@/lib/auth";
 import { kegiatanStatus } from "@/lib/constants";
-import { formatDate, formatNumber, percent } from "@/lib/utils";
+import { formatDate, percent } from "@/lib/utils";
 import { EmptyState, PageHeader, ProgressBar, SectionCard, StatCard } from "@/components/ui/page";
 import { Tabs } from "@/components/ui/tabs";
-import { NewKegiatanDialog } from "./new-kegiatan-dialog";
+import { FormKegiatan } from "./form-kegiatan";
+import { AksiKegiatan } from "./aksi-kegiatan";
 
 export const metadata = { title: "Kegiatan Diklat" };
 
@@ -17,6 +18,10 @@ export default async function KegiatanPage({
   const { status } = await searchParams;
   const { profile, supabase } = await getSession();
   const staff = isStaffRole(profile.role);
+  // Operator hanya melihat kegiatan unitnya (RLS sudah membatasi, penyaringan
+  // di sini membuat maksudnya eksplisit dan daftar tidak pernah "bolong").
+  const operator = isOperatorRole(profile.role);
+  const bolehBuat = isAdminRole(profile.role) || operator;
 
   const [{ data: kegiatan }, { data: trainings }, { data: units }, { data: regs }] =
     await Promise.all([
@@ -27,6 +32,9 @@ export default async function KegiatanPage({
     ]);
 
   const list = kegiatan ?? [];
+  const milikSaya = operator
+    ? new Set(list.filter((k) => k.created_by === profile.id).map((k) => k.id))
+    : null;
   const filtered = status && status !== "semua" ? list.filter((k) => k.status === status) : list;
   const trainingMap = new Map((trainings ?? []).map((t) => [t.id, t]));
 
@@ -45,8 +53,12 @@ export default async function KegiatanPage({
         title="Kegiatan Diklat"
         description="Seluruh angkatan Diklat PMI Kota Cilegon — dari perencanaan, pelaksanaan, penilaian hingga sertifikasi."
       >
-        {isAdminRole(profile.role) && (
-          <NewKegiatanDialog trainings={trainings ?? []} units={units ?? []} />
+        {bolehBuat && (
+          <FormKegiatan
+            trainings={trainings ?? []}
+            units={units ?? []}
+            operatorUnitId={operator ? profile.unit_id : null}
+          />
         )}
       </PageHeader>
 
@@ -87,11 +99,11 @@ export default async function KegiatanPage({
             const pct = percent(accepted, k.target_participants ?? 30);
 
             return (
-              <Link
+              <div
                 key={k.id}
-                href={`/kegiatan/${k.id}`}
-                className="card card-pad group block transition hover:border-pmi-300 hover:shadow-md"
+                className="card card-pad group relative transition hover:border-pmi-300 hover:shadow-md"
               >
+                <Link href={`/kegiatan/${k.id}`} className="block" aria-label={`Buka ${k.name}`}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-pmi-600">
@@ -126,10 +138,17 @@ export default async function KegiatanPage({
                 <div className="mt-4">
                   <ProgressBar value={pct} tone={pct >= 100 ? "emerald" : "pmi"} />
                   <p className="mt-1.5 text-[11px] text-ink-400">
-                    Anggaran {formatNumber(k.budget)} · PIC {k.pic_name ?? "—"}
+                    PIC {k.pic_name ?? "—"} · {training?.name ?? "Diklat"}
                   </p>
                 </div>
-              </Link>
+                </Link>
+
+                {(isAdminRole(profile.role) || milikSaya?.has(k.id)) && (
+                  <div className="mt-2 border-t border-ink-100 pt-2">
+                    <AksiKegiatan kegiatan={k} />
+                  </div>
+                )}
+              </div>
             );
           })}
         </div>

@@ -357,6 +357,74 @@ export async function buatTugasNilai(
   };
 }
 
+/**
+ * Ubah keterangan tugas yang sudah ada.
+ *
+ * Token tidak diubah (tautan yang sudah dibagikan tetap berlaku). Yang boleh
+ * diubah: nama/HP penginput, jenis penilaian, peserta yang dinilai, jendela
+ * waktu, dan catatan. Memperpanjang masa berlaku cukup lewat form ini —
+ * tanpa perlu membuat tugas baru dan mengirim ulang tautan.
+ */
+export async function ubahTugas(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { supabase, profile } = await requireAdmin();
+  const id = String(fd.get("id") ?? "").trim();
+  if (!id) return { ok: false, message: "Tugas tidak dikenal." };
+
+  const nama = String(fd.get("assignee_name") ?? "").trim();
+  const scope = String(fd.get("scope") ?? "").trim();
+  const mulai = String(fd.get("starts_at") ?? "").trim();
+  const selesai = String(fd.get("expires_at") ?? "").trim();
+  const peserta = String(fd.get("registration_id") ?? "").trim();
+
+  if (!nama) return { ok: false, message: "Nama penginput wajib diisi." };
+  if (!isScopeTugas(scope)) return { ok: false, message: "Jenis penilaian tidak dikenal." };
+
+  const dari = mulai ? dariDatetimeLokalWib(mulai) : null;
+  const sampai = selesai ? dariDatetimeLokalWib(selesai) : null;
+  if (mulai && !dari) return { ok: false, message: "Jam mulai tidak valid." };
+  if (selesai && !sampai) return { ok: false, message: "Jam berakhir tidak valid." };
+  if (dari && sampai && sampai <= dari) {
+    return { ok: false, message: "Jam berakhir harus setelah jam mulai." };
+  }
+
+  // Tugas yang sudah dicabut tidak dihidupkan lagi lewat edit: pencabutan
+  // adalah keputusan keamanan, bukan sekadar keterangan.
+  const { data: lama } = await supabase
+    .from("assessment_tasks")
+    .select("revoked_at, token_hash")
+    .eq("id", id)
+    .maybeSingle();
+  if (!lama) return { ok: false, message: "Tugas tidak ditemukan." };
+  if (lama.revoked_at) {
+    return { ok: false, message: "Tugas sudah dicabut sehingga tidak bisa diubah. Buat tugas baru." };
+  }
+
+  const { error } = await supabase
+    .from("assessment_tasks")
+    .update({
+      assignee_name: nama,
+      assignee_phone: String(fd.get("assignee_phone") ?? "").trim() || null,
+      scope,
+      registration_id: peserta || null,
+      starts_at: dari ? dari.toISOString() : null,
+      expires_at: sampai ? sampai.toISOString() : null,
+      notes: String(fd.get("notes") ?? "").trim() || null,
+    } as never)
+    .eq("id", id);
+  if (error) return { ok: false, message: `Gagal menyimpan tugas: ${error.message}` };
+
+  await supabase.from("audit_logs").insert({
+    actor: profile.id,
+    action: "assessment_task.update",
+    entity: "assessment_tasks",
+    entity_id: id,
+    detail: { assignee_name: nama, scope },
+  } as never);
+
+  revalidatePath("/penilaian");
+  return { ok: true, message: `Tugas untuk ${nama} diperbarui. Tautan lama tetap berlaku.` };
+}
+
 export async function cabutTugas(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase } = await requireAdmin();
   const id = String(fd.get("id") ?? "").trim();

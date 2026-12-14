@@ -1,12 +1,14 @@
 import { Award, Mail, Phone, UserSquare2 } from "lucide-react";
-import { requireStaff } from "@/lib/auth";
+import { isAdminRole, requireStaff } from "@/lib/auth";
 import { initials } from "@/lib/utils";
 import { EmptyState, PageHeader, SectionCard, StatCard } from "@/components/ui/page";
+import { FormPelatih } from "./form-pelatih";
 
 export const metadata = { title: "Pelatih" };
 
 export default async function PelatihPage() {
-  const { supabase } = await requireStaff();
+  const { profile, supabase } = await requireStaff();
+  const admin = isAdminRole(profile.role);
 
   const [{ data: trainers }, { data: assignments }, { data: sessions }] = await Promise.all([
     supabase.from("trainers").select("*").order("full_name"),
@@ -27,7 +29,9 @@ export default async function PelatihPage() {
         eyebrow="Operasional"
         title="Pelatih & Fasilitator"
         description="Basis data pelatih PMI Kota Cilegon, Provinsi Banten, dan Badiklat Pusat beserta bidang keahlian dan sertifikasi."
-      />
+      >
+        {admin && <FormPelatih baru />}
+      </PageHeader>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Total pelatih" value={list.length} icon={UserSquare2} tone="pmi" />
@@ -91,6 +95,8 @@ export default async function PelatihPage() {
                     {jplByTrainer.get(t.id) ?? 0} JPL terjadwal
                   </span>
                 </div>
+
+                {admin && <FormPelatih pelatih={t} bolehHapus />}
               </div>
             );
           })}

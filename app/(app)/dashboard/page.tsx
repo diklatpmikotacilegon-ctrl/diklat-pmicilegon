@@ -9,7 +9,7 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
-import { getSession, isStaffRole } from "@/lib/auth";
+import { getSession, isOperatorRole, isStaffRole } from "@/lib/auth";
 import { kegiatanStatus } from "@/lib/constants";
 import { formatDate, formatNumber, percent } from "@/lib/utils";
 import { PageHeader, SectionCard, StatCard, ProgressBar, EmptyState } from "@/components/ui/page";
@@ -21,23 +21,36 @@ export const metadata = { title: "Dasbor" };
 export default async function DashboardPage() {
   const { profile, supabase } = await getSession();
 
-  if (!isStaffRole(profile.role)) {
+  const staff = isStaffRole(profile.role);
+  const operator = isOperatorRole(profile.role);
+
+  if (!staff && !operator) {
     return <PesertaDashboard profileId={profile.id} fullName={profile.full_name} />;
   }
+
+  // Operator hanya melihat ringkasan kegiatannya sendiri. RLS memang sudah
+  // membatasi baris yang terbaca; menghitung "milik saya" di sini membuat
+  // angka dashboard tidak pernah bercampur dengan kegiatan unit lain.
+  const hanyaMilikSaya = operator;
 
   const [{ data: kegiatan }, { data: registrations }, { data: scores }, { data: docs }, { count: trainerCount }] =
     await Promise.all([
       supabase.from("kegiatan").select("*").order("start_date", { ascending: false }),
       supabase.from("registrations").select("id, kegiatan_id, status, gender, origin"),
       supabase.from("v_final_scores").select("*"),
-      supabase.from("compliance_documents").select("status"),
+      supabase.from("compliance_documents").select("status, kegiatan_id"),
       supabase.from("trainers").select("id", { count: "exact", head: true }).eq("is_active", true),
     ]);
 
-  const list = kegiatan ?? [];
-  const regs = registrations ?? [];
-  const finalScores = scores ?? [];
-  const documents = docs ?? [];
+  const list = (kegiatan ?? []).filter((k) => (hanyaMilikSaya ? k.created_by === profile.id : true));
+  const idKegiatan = new Set(list.map((k) => k.id));
+  const regs = (registrations ?? []).filter((r) => (hanyaMilikSaya ? idKegiatan.has(r.kegiatan_id) : true));
+  const finalScores = (scores ?? []).filter((s) => (hanyaMilikSaya ? idKegiatan.has(s.kegiatan_id) : true));
+  // Dokumen dihitung untuk kegiatan yang terlihat saja; tanpa ini dashboard
+  // operator menampilkan "dokumen belum lengkap" milik kegiatan unit lain.
+  const documents = (docs ?? []).filter((d) =>
+    hanyaMilikSaya ? idKegiatan.has(d.kegiatan_id) : true
+  );
 
   const active = list.filter((k) =>
     ["registration", "selection", "ongoing", "grading", "certifying"].includes(k.status)
@@ -83,40 +96,56 @@ export default async function DashboardPage() {
         <Link href="/kegiatan" className="btn-secondary">
           <CalendarDays className="h-4 w-4" /> Semua kegiatan
         </Link>
-        <Link href="/nilai" className="btn-primary">
-          <TrendingUp className="h-4 w-4" /> Rekap nilai
-        </Link>
+        {operator ? (
+          <Link href="/kegiatan" className="btn-primary">
+            <GraduationCap className="h-4 w-4" /> Kelola kegiatan saya
+          </Link>
+        ) : (
+          <Link href="/nilai" className="btn-primary">
+            <TrendingUp className="h-4 w-4" /> Rekap nilai
+          </Link>
+        )}
       </PageHeader>
 
+      {/* Setiap kartu angka menautkan ke halaman tempat angka itu bisa
+          diubah — dashboard tidak lagi berhenti sebagai laporan pasif. */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Kegiatan aktif"
-          value={active.length}
-          hint={`${list.length} kegiatan tercatat`}
-          icon={GraduationCap}
-          tone="pmi"
-        />
-        <StatCard
-          label="Peserta diterima"
-          value={accepted.length}
-          hint={`dari ${regs.length} pendaftar`}
-          icon={Users}
-          tone="sky"
-        />
-        <StatCard
-          label="Kelulusan"
-          value={`${passed.length}/${finalScores.length}`}
-          hint={`rata-rata nilai ${formatNumber(avgFinal, 2)}`}
-          icon={Award}
-          tone="emerald"
-        />
-        <StatCard
-          label="Dokumen belum lengkap"
-          value={missingDocs}
-          hint={`${verifiedDocs} dokumen terverifikasi`}
-          icon={FileWarning}
-          tone="amber"
-        />
+        <Link href="/kegiatan" className="block transition hover:-translate-y-0.5">
+          <StatCard
+            label="Kegiatan aktif"
+            value={active.length}
+            hint={`${list.length} kegiatan tercatat · klik untuk kelola`}
+            icon={GraduationCap}
+            tone="pmi"
+          />
+        </Link>
+        <Link href={operator ? "/peserta" : "/peserta"} className="block transition hover:-translate-y-0.5">
+          <StatCard
+            label="Peserta diterima"
+            value={accepted.length}
+            hint={`dari ${regs.length} pendaftar · klik untuk kelola`}
+            icon={Users}
+            tone="sky"
+          />
+        </Link>
+        <Link href="/nilai" className="block transition hover:-translate-y-0.5">
+          <StatCard
+            label="Kelulusan"
+            value={`${passed.length}/${finalScores.length}`}
+            hint={`rata-rata nilai ${formatNumber(avgFinal, 2)}`}
+            icon={Award}
+            tone="emerald"
+          />
+        </Link>
+        <Link href="/dokumen" className="block transition hover:-translate-y-0.5">
+          <StatCard
+            label="Dokumen belum lengkap"
+            value={missingDocs}
+            hint={`${verifiedDocs} dokumen terverifikasi · klik untuk lengkapi`}
+            icon={FileWarning}
+            tone="amber"
+          />
+        </Link>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-3">
@@ -130,7 +159,7 @@ export default async function DashboardPage() {
             <EmptyState
               icon={GraduationCap}
               title="Belum ada kegiatan"
-              description="Tambahkan kegiatan Diklat pertama Anda."
+              description="Tambahkan kegiatan Diklat pertama Anda lewat tombol Kegiatan baru di halaman Kegiatan."
             />
           ) : (
             <ul className="divide-y divide-ink-100">
@@ -151,7 +180,15 @@ export default async function DashboardPage() {
                           {k.location}
                         </p>
                       </div>
-                      <span className={`badge ${st.badge}`}>{st.label}</span>
+                      <div className="flex items-center gap-2">
+                        <span className={`badge ${st.badge}`}>{st.label}</span>
+                        <Link
+                          href={`/kegiatan/${k.id}`}
+                          className="text-[11px] font-semibold text-pmi-600 hover:text-pmi-700"
+                        >
+                          Kelola →
+                        </Link>
+                      </div>
                     </div>
                     <div className="mt-3 flex items-center gap-3">
                       <ProgressBar value={pct} tone={pct >= 100 ? "emerald" : "pmi"} className="flex-1" />

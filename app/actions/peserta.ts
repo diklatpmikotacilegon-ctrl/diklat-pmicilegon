@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/auth";
 import { notify } from "@/lib/notifications";
 import type { ActionState } from "@/app/actions/diklat";
 import type { RegistrationStatus } from "@/lib/supabase/types";
+import { canManageKegiatan, getSession, isAdminRole } from "@/lib/auth";
 
 /**
  * CRUD peserta untuk SATU kegiatan.
@@ -17,6 +18,26 @@ import type { RegistrationStatus } from "@/lib/supabase/types";
  */
 
 const STATUS_VALID: RegistrationStatus[] = ["submitted", "verified", "accepted", "rejected"];
+
+/**
+ * Siapa yang boleh mengelola peserta sebuah kegiatan.
+ *
+ * Admin boleh semua kegiatan; operator hanya kegiatannya sendiri. Fungsi ini
+ * dipanggil SEBELUM menyimpan agar pesan galatnya jelas, sedangkan penjaga
+ * sebenarnya tetap policy `reg_operator_write` di PostgreSQL (migrasi 0016).
+ */
+async function bolehPeserta(kegiatanId: string) {
+  const s = await getSession();
+  if (isAdminRole(s.profile.role)) return { ...s, boleh: true as const };
+
+  const { data: keg } = await s.supabase
+    .from("kegiatan")
+    .select("created_by, unit_id")
+    .eq("id", kegiatanId)
+    .maybeSingle();
+
+  return { ...s, boleh: canManageKegiatan(s.profile, keg) };
+}
 
 function bersih(v: FormDataEntryValue | null) {
   const t = String(v ?? "").trim();
@@ -38,11 +59,15 @@ async function nomorBerikut(
 }
 
 export async function createPeserta(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const { supabase, profile } = await requireAdmin();
-
   const kegiatanId = String(formData.get("kegiatan_id") ?? "").trim();
-  const fullName = String(formData.get("full_name") ?? "").trim();
   if (!kegiatanId) return { ok: false, message: "Kegiatan tidak dikenal." };
+
+  const { supabase, profile, boleh } = await bolehPeserta(kegiatanId);
+  if (!boleh) {
+    return { ok: false, message: "Anda hanya boleh mengelola peserta pada kegiatan yang Anda buat." };
+  }
+
+  const fullName = String(formData.get("full_name") ?? "").trim();
   if (!fullName) return { ok: false, message: "Nama lengkap wajib diisi." };
 
   const email = bersih(formData.get("email"));
@@ -100,11 +125,27 @@ export async function createPeserta(_prev: ActionState, formData: FormData): Pro
 }
 
 export async function updatePeserta(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const { supabase, profile } = await requireAdmin();
-
   const id = String(formData.get("id") ?? "").trim();
-  const fullName = String(formData.get("full_name") ?? "").trim();
   if (!id) return { ok: false, message: "Peserta tidak dikenal." };
+
+  // Kegiatan ditentukan dari baris pesertanya, bukan dari input form, supaya
+  // pemeriksaan hak tidak bisa diakali dengan mengirim kegiatan_id lain.
+  const awal = await getSession();
+  if (!isAdminRole(awal.profile.role)) {
+    const { data: baris } = await awal.supabase
+      .from("registrations")
+      .select("kegiatan_id")
+      .eq("id", id)
+      .maybeSingle();
+    if (!baris) return { ok: false, message: "Peserta tidak ditemukan." };
+    const cek = await bolehPeserta(baris.kegiatan_id);
+    if (!cek.boleh) {
+      return { ok: false, message: "Anda hanya boleh mengubah peserta pada kegiatan yang Anda buat." };
+    }
+  }
+  const { supabase, profile } = awal;
+
+  const fullName = String(formData.get("full_name") ?? "").trim();
   if (!fullName) return { ok: false, message: "Nama lengkap wajib diisi." };
 
   const email = bersih(formData.get("email"));
@@ -156,11 +197,10 @@ export async function updatePeserta(_prev: ActionState, formData: FormData): Pro
 }
 
 export async function deletePeserta(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const { supabase, profile } = await requireAdmin();
-
   const id = String(formData.get("id") ?? "").trim();
   if (!id) return { ok: false, message: "Peserta tidak dikenal." };
 
+  const { supabase, profile } = await getSession();
   const { data: reg } = await supabase
     .from("registrations")
     .select("kegiatan_id, full_name, profile_id")
@@ -168,6 +208,13 @@ export async function deletePeserta(_prev: ActionState, formData: FormData): Pro
     .maybeSingle();
 
   if (!reg) return { ok: false, message: "Peserta tidak ditemukan." };
+
+  if (!isAdminRole(profile.role)) {
+    const cek = await bolehPeserta(reg.kegiatan_id);
+    if (!cek.boleh) {
+      return { ok: false, message: "Anda hanya boleh menghapus peserta pada kegiatan yang Anda buat." };
+    }
+  }
 
   const { error } = await supabase.from("registrations").delete().eq("id", id);
   if (error) return { ok: false, message: `Gagal menghapus: ${error.message}` };
