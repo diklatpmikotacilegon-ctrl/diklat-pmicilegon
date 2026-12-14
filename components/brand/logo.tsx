@@ -1,33 +1,54 @@
 import { cn } from "@/lib/utils";
 
 /**
- * Logo resmi PMI Kota Cilegon.
+ * Logo resmi SIMDIKLAT — Badiklat PMI Kota Cilegon.
  *
- * Berkas sumber: Google Drive id `1J5-rHardiXeC7n3Mt6u5VO9-B-9tRdHz`
- * (PMIlogo.png). Sudah dipangkas dari kanvas lebar menjadi persegi dan
- * disimpan di `public/brand/pmi-logo.png` (46 KB) agar tidak bergantung
- * pada izin Drive saat runtime.
+ * Berkas sumber: lampiran pengguna `SIMDIKLAT LOGO.jpeg` (1500×1500, CMYK).
+ * Telah dikonversi ke sRGB memakai profil ICC aslinya agar merah badge tidak
+ * berubah saat dirender browser, lalu disimpan sebagai:
+ *
+ * - `public/brand/simdiklat-logo.png` (512 px, 114 KB) — dipakai UI harian,
+ *   tampil maksimal 56 px, jadi ukuran ini sudah tajam bahkan di layar retina.
+ * - `public/brand/simdiklat-logo-900.png` (900 px, 283 KB) — dipakai lembar
+ *   sertifikat cetak agar tajam saat diekspor PDF.
+ *
+ * Logo memiliki latar putih penuh (bukan transparan), jadi pembungkusnya diberi
+ * latar putih + sedikit padding agar cincin badge tidak menyentuh tepi kotak.
  *
  * Sengaja memakai `<img>` biasa, bukan `next/image`: pengoptimal gambar
  * (`/_next/image`) menjawab 500 di runtime produksi sehingga logo hilang.
- * Untuk berkas 46 KB yang tampil maksimal 56 px, optimasi tidak diperlukan.
  */
-export function Logo({ className, size = 36 }: { className?: string; size?: number }) {
+export function Logo({
+  className,
+  size = 36,
+  variant = "compact",
+}: {
+  className?: string;
+  size?: number;
+  /** `compact` (512 px) untuk UI; `print` (900 px) untuk sertifikat. */
+  variant?: "compact" | "print";
+}) {
+  const src =
+    variant === "print" ? "/brand/simdiklat-logo-900.png" : "/brand/simdiklat-logo.png";
+
   return (
     <span
       className={cn(
-        "inline-grid shrink-0 place-items-center overflow-hidden rounded-lg bg-white shadow-sm ring-1 ring-ink-150",
+        // Logo sudah membawa bidang putih sendiri, jadi tanpa bayangan/ring:
+        // di atas kertas putih ia menyatu, di atas sidebar gelap ia menjadi
+        // ubin putih yang bersih.
+        "inline-grid shrink-0 place-items-center overflow-hidden rounded-lg bg-white",
         className
       )}
       style={{ width: size, height: size }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/brand/pmi-logo.png"
-        alt="Logo PMI"
+        src={src}
+        alt="Logo Badiklat PMI Kota Cilegon"
         width={size}
         height={size}
-        className="h-full w-full object-contain p-[6%]"
+        className="h-full w-full object-contain p-[3%]"
         loading="eager"
         decoding="async"
       />

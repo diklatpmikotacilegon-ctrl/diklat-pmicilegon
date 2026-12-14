@@ -74,7 +74,7 @@ export default async function CetakSertifikatPage({ params }: { params: Promise<
         <div className="rounded-lg border-2 border-pmi-700/40 bg-[radial-gradient(circle_at_top,rgba(199,48,48,0.06),transparent_60%)] px-10 py-9 print:px-8 print:py-6">
           <div className="flex items-start justify-between gap-6">
             <div className="flex items-center gap-3">
-              <Logo size={56} className="rounded-full" />
+              <Logo size={56} variant="print" className="rounded-full" />
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-pmi-700">
                   Palang Merah Indonesia
