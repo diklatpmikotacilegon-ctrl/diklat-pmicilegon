@@ -93,8 +93,16 @@ SUPABASE_SERVICE_ROLE_KEY=
 | Administrator | `admin@diklatpmi.test` | `Simdiklat2026!` |
 | Pelatih | `pelatih@diklatpmi.test` | `Simdiklat2026!` |
 | Peserta | `relawan@diklatpmi.test` | `Simdiklat2026!` |
+| Operator unit (KSR Unival) | `operator.unival@diklatpmi.test` | `Simdiklat2026!` |
 
 > Ganti kata sandi akun demo sebelum produksi.
+
+**Akun operator.** Peran `operator` hanya melihat dan mengelola kegiatan unit
+penyelenggaranya sendiri, dan hanya kegiatan yang ia buat (`created_by`).
+Admin dapat membuat akun operator dari halaman `/pengguna` → *Buat akun
+operator*; akun baru harus lebih dulu ada di Supabase Authentication.
+Bila butuh operator kedua untuk unit yang sama, sampaikan dulu kebijakan
+kepemilikan yang diinginkan (lihat `REKOMENDASI-REVISI.md` butir B1).
 
 ## Fitur v1.1
 
